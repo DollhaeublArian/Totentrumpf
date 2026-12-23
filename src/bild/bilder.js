@@ -24,7 +24,7 @@ export const RANG = { 11: 'B', 12: 'D', 13: 'K', 14: 'A' };
 const loch = (p, x, y) => (p.d[(y * p.w + x) * 4 + 3] = 0);
 
 /* Spielkarte 46×64: vergilbt, angesengt, mit eingerissenen Ecken */
-const ZAUBERFARBE = { beseelt: SEELE, besessen: BLUT, vergoldet: GOLD };
+const ZAUBERFARBE = { beseelt: SEELE, besessen: BLUT, vergoldet: GOLD, brennend: ['#5a0a10', '#e0301a', '#ff8a20', '#ffe880'], lauernd: ['#170d26', '#3c1c5a', '#7a3aa8', '#c080f0'] };
 export function karte(rang, farbe, zauber) {
   const p = new Pix(46, 64), f = FARBEN[farbe], r = saat(rang * 97 + farbe.length * 13 + 5);
   p.rect(1, 1, 44, 62, ['#54404a', '#94806f', '#cbbb98', '#e9ddb9'], (u, v) => { const rand = Math.min(u, 1 - u, v * 1.4, (1 - v) * 1.4); return 0.99 - Math.max(0, 0.13 - rand) * 5.500 - v * 0.08; });
@@ -38,7 +38,10 @@ export function karte(rang, farbe, zauber) {
     for (const x of [17, 39]) p.linie(x, 5, x, 58, f.r[0]); for (const y of [5, 58]) p.linie(17, y, 39, y, f.r[0]);
   } else for (const [s, z] of PIPS[rang]) p.muster(f.b, 12 + s * 10, Math.round(5 + z * 14), f.r, z > 1.6);
   textPix(RANG[rang] ?? String(rang), rang === 10 ? 10 : 15, [f.r[0], f.r[1]], { rand: null }).auf(p, 2, 3);
-  if (zauber) { const z = ZAUBERFARBE[zauber]; for (let y = 1; y < 63; y++) for (let x = 1; x < 45; x++) if ((x < 3 || x > 42 || y < 3 || y > 60) && p.hat(x, y)) p.ton(x, y, z, 0.5 + 0.45 * Math.sin((x + y) * 0.35)); p.muster(['..#..', '.###.', '#####', '.###.', '..#..'], 38, 56, z); }
+  if (zauber) { const z = ZAUBERFARBE[zauber]; for (let y = 1; y < 63; y++) for (let x = 1; x < 45; x++) if ((x < 3 || x > 42 || y < 3 || y > 60) && p.hat(x, y)) p.ton(x, y, z, 0.5 + 0.45 * Math.sin((x + y) * 0.35)); p.muster(['..#..', '.###.', '#####', '.###.', '..#..'], 38, 56, z);
+    if (zauber === 'brennend') for (let x = 1; x < 45; x++) { const h = 5 + 5 * Math.abs(Math.sin(x * 0.5)) + 4 * Math.abs(Math.sin(x * 1.7 + 1)); for (let y = 0; y < h; y++) if (p.hat(x, 62 - y)) p.ton(x, 62 - y, z, 1 - y / h); }
+    if (zauber === 'lauernd') for (const x of [18, 25]) { p.ell(x + 1, 59, 3, 2, ['#170d26']); p.rect(x, 58, 3, 2, '#e8b0ff'); p.px(x + 1, 58, T); p.px(x + 1, 59, T); }
+  }
   return p.kontur(T);
 }
 export function netz(p) { const cx = 23, cy = 32; for (let a = 0; a < 6.28; a += 0.785) p.linie(cx, cy, Math.round(cx + Math.cos(a) * 40), Math.round(cy + Math.sin(a) * 40), '#f4f4ff'); for (let r = 8; r < 40; r += 7) for (let i = 0; i < 8; i++) p.linie(Math.round(cx + Math.cos(i * 0.785) * r), Math.round(cy + Math.sin(i * 0.785) * r), Math.round(cx + Math.cos((i + 1) * 0.785) * r), Math.round(cy + Math.sin((i + 1) * 0.785) * r), '#d8d8f0'); return p; }

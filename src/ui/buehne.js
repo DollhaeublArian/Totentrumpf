@@ -1,14 +1,18 @@
 import * as THREE from 'three';
-import { Pix, hex } from '../bild/pixel.js';
+import { Pix } from '../bild/pixel.js';
 import * as B from '../bild/bilder.js';
 import { W, H, FOV, KP, KQ, basis, textur, ort, massstab, ebene, aufTisch } from '../bild/welt.js';
 import { Puppe, flamme } from '../bild/puppe.js';
 import { EINST, ruhig, sanft } from './einstellungen.js';
 import { rauschen } from './ton.js';
+import { Effekte, feuer, glutfarben } from './effekte.js';
+import { folienmaterial, uhr } from './glanz.js';
 
 const L = (...p) => p, buehne = document.getElementById('buehne');
 /** Stellschrauben, an denen das Spiel dreht */
-export const b = { hitzeZiel: 0.6, wackel: 0, halt: 0, gegner: null };
+export const b = { hitzeZiel: 0.6, wackel: 0, halt: 0, gegner: null, zoom: 0, riss: 0, welle: 9, dunkel: 0, dunkelZiel: 0 };
+/** Treffer spürbar machen: wucht 0..1 */
+export function einschlag(wucht) { if (sanft()) return; b.wackel = 8 + wucht * 30; b.zoom = 1.5 + wucht * 5; b.riss = 0.4 + wucht * 1.6; b.halt = performance.now() + 50 + wucht * 70; if (wucht > 0.3) b.welle = 0; }
 export const maus = new THREE.Vector2(0, 0);
 
 export const STIMMUNG = {
@@ -27,14 +31,17 @@ const D = H / 2 / Math.tan((FOV * Math.PI) / 360), welt = new THREE.Scene(), kam
 export const vorn = new THREE.Scene(), kVorn = new THREE.PerspectiveCamera(FOV, W / H, 100, 4000); kVorn.position.z = D;
 const ziel = new THREE.WebGLRenderTarget(480, 270, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType });
 const post = new THREE.ShaderMaterial({
-  uniforms: { bild: { value: ziel.texture }, hitze: { value: 0 }, blitz: { value: 0 }, t: { value: 0 }, mass: { value: new THREE.Vector2(480, 270) } }, depthTest: false, depthWrite: false,
+  uniforms: { bild: { value: ziel.texture }, hitze: { value: 0 }, blitz: { value: 0 }, t: { value: 0 }, riss: { value: 0 }, welle: { value: 9 }, dunkel: { value: 0 }, mass: { value: new THREE.Vector2(480, 270) } }, depthTest: false, depthWrite: false,
   vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader: `varying vec2 v;uniform sampler2D bild;uniform float hitze,t,blitz;uniform vec2 mass;
+  fragmentShader: `varying vec2 v;uniform sampler2D bild;uniform float hitze,t,blitz,riss,welle,dunkel;uniform vec2 mass;
   float b2(vec2 a){a=floor(a);return fract(a.x/2.+a.y*a.y*.75);}float b4(vec2 a){return b2(.5*a)*.25+b2(a);}
   void main(){vec2 p=floor(v*mass);float nah=exp(-pow((v.x-.5)*4.,2.))*smoothstep(.45,.7,v.y);
-   p.x+=floor(sin(p.y*.35-t*9.)*nah*hitze*.3+.5);vec3 c=texture2D(bild,(p+.5)/mass).rgb;
+   p.x+=floor(sin(p.y*.35-t*9.)*nah*hitze*.3+.5);
+   vec2 m=(v-vec2(.5,.62))*vec2(1.78,1.);float r=length(m),ring=exp(-pow((r-welle*1.5)*9.,2.))*max(0.,1.-welle);
+   p-=floor(normalize(m+1e-4)*ring*13.+.5);vec2 o=floor(normalize(m+1e-4)*riss*(1.+r*2.)+.5);
+   vec3 c=vec3(texture2D(bild,(p+o+.5)/mass).r,texture2D(bild,(p+.5)/mass).g,texture2D(bild,(p-o+.5)/mass).b)*(1.+ring*.6);
    c=pow(clamp(c,0.,1.),vec3(1./2.2));c*=1.-.38*pow(length((v-.5)*vec2(1.15,1.)),2.2)*1.75;c+=blitz*vec3(.30,.38,.46)*smoothstep(.45,.8,v.y);
-   c=floor(c*22.+b4(p))/22.;gl_FragColor=vec4(c,1.);}`,
+   c*=1.-dunkel*smoothstep(.1,.75,length((v-vec2(.5,.6))*vec2(1.2,1.)));c=floor(c*22.+b4(p))/22.;gl_FragColor=vec4(c,1.);}`,
 });
 const postSzene = new THREE.Scene(); postSzene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post));
 const postKamera = new THREE.Camera();
@@ -50,34 +57,21 @@ const flach = (c, e = 0) => new THREE.MeshLambertMaterial({ color: c, flatShadin
 const leuchten = (c, a, g) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: gScheint, color: c, transparent: true, opacity: a, blending: THREE.AdditiveBlending, depthWrite: false })); s.scale.setScalar(g); return s; };
 function schatten(x, y, b, t, a = 0.9) { const m = new THREE.Mesh(new THREE.PlaneGeometry(b, t), new THREE.MeshBasicMaterial({ color: '#050209', map: gScheint, transparent: true, opacity: a, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.copy(aufTisch(x, y)); m.position.y = 0.012; welt.add(m); }
 
-/* Feuer: Zellautomat; erst Hexengrün, dann Violett, zuletzt Höllenrot */
-const PAL = [['#0f4a2a', '#1f8a3a', '#5fd040', '#b8f860', '#f0ffb0', '#ffffff'], ['#2a1470', '#5a2ac0', '#a04af0', '#e080ff', '#ffd0ff', '#ffffff'], ['#5a0a18', '#b01424', '#f0402a', '#ff9040', '#ffe080', '#ffffff']].map((r) => r.map(hex));
-class Feuer {
-  constructor(w, h) { this.w = w; this.h = h; this.v = new Float32Array(w * h); this.c = document.createElement('canvas'); this.c.width = w; this.c.height = h; this.k = this.c.getContext('2d'); this.b = this.k.createImageData(w, h); this.t = textur(this.c); }
-  schritt(quelle, zerfall, hitze) {
-    const { w, h, v } = this;
-    for (let x = 0; x < w; x++) v[(h - 1) * w + x] = quelle(x) * (0.55 + Math.random() * 0.5);
-    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w; x++) {
-      const q = Math.max(0, Math.min(w - 1, x + Math.floor(Math.random() * 3) - 1));
-      v[y * w + x] = Math.max(0, v[(y + 1) * w + q] * 0.72 + v[(y + 1) * w + x] * 0.28 - Math.random() * zerfall);
-    }
-    const pal = PAL[hitze > 4.3 ? 2 : hitze > 2.8 ? 1 : 0], d = this.b.data;
-    for (let i = 0; i < w * h; i++) { const n = Math.floor(v[i] * 7.500) - 1, f = pal[Math.min(5, n)]; if (n < 0) d[i * 4 + 3] = 0; else { d[i * 4] = f[0]; d[i * 4 + 1] = f[1]; d[i * 4 + 2] = f[2]; d[i * 4 + 3] = 255; } }
-    this.k.putImageData(this.b, 0, 0); this.t.needsUpdate = true;
-  }
-}
-const fSchale = new Feuer(60, 80), fRand = new Feuer(300, 90), schalen = [];
+/* Feuerschalen */
+const schalen = [];
 for (const [x, s] of [[560, 1], [1040, -1]]) {
   const g = new THREE.Group(); g.position.copy(aufTisch(x, 478)); g.scale.setScalar(0.62); welt.add(g); schatten(x, 484, 1.8, 1);
   const prof = [[0.14, 0], [0.2, 0.3], [0.5, 0.42], [0.68, 0.62], [0.76, 0.64], [0.74, 0.7], [0.6, 0.64], [0, 0.6]].map(([a, b]) => new THREE.Vector2(a, b));
   g.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 12), new THREE.MeshLambertMaterial({ color: '#56506a', flatShading: true, side: THREE.DoubleSide })));
   for (let i = 0; i < 3; i++) { const k = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.45, 4), flach('#6a6480')); k.position.set(Math.cos(i * 2.1 + 0.6) * 0.3, 0.18, Math.sin(i * 2.1 + 0.6) * 0.3); k.rotation.z = Math.cos(i * 2.1 + 0.6) * 0.5; g.add(k); }
   for (let i = 0; i < 9; i++) { const k = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2, 4), flach('#8a84a0')); k.position.set(Math.cos(i * 0.7) * 0.75, 0.76, Math.sin(i * 0.7) * 0.75); g.add(k); }
-  const f = new THREE.Mesh(new THREE.PlaneGeometry(1.3 * s, 1.75), new THREE.MeshBasicMaterial({ map: fSchale.t, alphaTest: 0.5, side: THREE.DoubleSide })); f.quaternion.copy(KQ); f.position.copy(g.position).add(new THREE.Vector3(0, 1.17, 0.1)); welt.add(f);
+  const f = feuer(1.75 * s, 2.5, [54, 78]); f.quaternion.copy(KQ); f.position.copy(g.position).add(new THREE.Vector3(0, 1.52, 0.1)); welt.add(f);
   const licht = new THREE.PointLight('#7dff8a', 10, 0, 1.5); licht.position.copy(g.position).add(new THREE.Vector3(0, 1.1, 0.7)); welt.add(licht);
-  const gl = leuchten('#7dff8a', 0.4, 3); gl.material.depthTest = false; gl.position.copy(f.position); welt.add(gl); schalen.push({ licht, gl });
+  const gl = leuchten('#7dff8a', 0.4, 3); gl.material.depthTest = false; gl.position.copy(f.position); welt.add(gl); schalen.push({ licht, gl, f });
 }
-const wand = ebene(new Pix(300, 90), 13.4, 146); wand.material.map = fRand.t; wand.scale.x = 1.7; welt.add(wand);
+const wand = feuer(520 * massstab(13.4), 120 * massstab(13.4), [520, 120], { spitz: 0 }); wand.quaternion.copy(KQ); wand.position.copy(ort(240, 88, 13.4)); welt.add(wand);
+/** Kurze Effekte in der Welt */
+export const fx = new Effekte(welt); fx.wenig = ruhig;
 
 // Kartenstapel, Münzen, Kerzen und Schädel auf dem Tisch
 {
@@ -126,6 +120,8 @@ export class Ding {
     this.p = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1 }; this.z = { ...this.p }; this.v = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 0 };
     this.b = 1; this.phase = Math.random() * 6; vorn.add(this.g); dinge.push(this);
   }
+  /** Folie auf die Vorderseite legen oder entfernen */
+  folie(art, legende = false) { if (this.art === (art ?? '') + legende) return; this.art = (art ?? '') + legende; const neu = art || legende ? folienmaterial(this.mat.map, art, legende, [this.w / PX, this.h / PX]) : new THREE.MeshBasicMaterial({ map: this.mat.map, alphaTest: 0.5 }); neu.color.copy(this.mat.color); this.mat.dispose(); this.mat = this.f.material = neu; }
   bild(p) { const alt = this.mat.map; this.mat.map = textur(p); this.i.children.forEach((m) => (m.material.map = this.mat.map)); if (this.s) this.s.material.map = this.mat.map; alt.dispose(); }
   nach(x, y, m = {}) { Object.assign(this.z, { x: x - W / 2, y: H / 2 - y }, m); return this; }
   sofort() { Object.assign(this.p, this.z); return this; }
@@ -135,6 +131,7 @@ export class Ding {
     const { p, v } = this, a = ruhig || this.starr ? 0 : 1;
     this.g.position.set(p.x, p.y + a * Math.sin(t * 1.500 + this.phase) * 2.200, p.z); this.g.scale.setScalar(p.s);
     this.i.rotation.set(p.rx + a * Math.sin(t * 1.200 + this.phase) * 0.05, p.ry + a * Math.cos(t * 0.95 + this.phase) * 0.08, p.rz - Math.max(-0.35, Math.min(0.35, v.x * 0.00035)));
+    this.mat.userData.neigung?.set(this.i.rotation.y, this.i.rotation.x);
     if (this.s) { const hoch = 9 + p.z * 0.16; this.s.position.set(hoch * 0.8, -hoch, -26); this.s.rotation.copy(this.i.rotation); }
   }
 }
@@ -152,10 +149,13 @@ export function funken(x, y, n, wucht, farben, auf = 0) {
 
 
 
+/** Feuer im Vordergrund, brennt ab der Hitze `ab`. pal: eigene Farben statt der Glut */
+const braende = [];
+export function brand(x, unten, breite, hoehe, { ab = 1.1, stark = 0.42, spitz = 0.45, z = -40, pal } = {}) { const f = feuer(breite, hoehe, [Math.round(breite / PX), Math.round(hoehe / PX)], { spitz, pal }), e = { f, ab, stark, an: true }; f.position.set(x - W / 2, H / 2 - unten + hoehe / 2, z); f.renderOrder = -1; vorn.add(f); braende.push(e); return e; }
 export function neuesBild(d, p) { d.bild(p); [...d.i.children, ...(d.s ? [d.s] : [])].forEach((m) => m.scale.set((p.w * PX) / d.w, (p.h * PX) / d.h, 1)); }
 export function entferne(d) { const i = dinge.indexOf(d); if (i < 0) return; vorn.remove(d.g); dinge.splice(i, 1); d.mat.map.dispose(); d.f.geometry.dispose(); }
 /** Setzt eine Figur an den Tisch (oder räumt den Stuhl). */
-export function setzeGegner(def) { b.gegner?.weg(); b.gegner = def ? new Puppe(welt, def, ruhig) : null; return b.gegner; }
+export function setzeGegner(def) { b.gegner?.weg(); b.gegner = def ? new Puppe(welt, def, ruhig, fx, (w) => { if (!sanft()) { b.wackel = Math.max(b.wackel, w * 26); b.zoom = Math.max(b.zoom, w * 3); } rauschen(0.3, 0.12 + w * 0.3, 260); }) : null; return b.gegner; }
 const strahl = new THREE.Raycaster();
 /** Oberstes Ding unter dem Zeiger, das `filter` erfüllt */
 export function treffer(e, filter) { const r = leinwand.getBoundingClientRect(); maus.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2); strahl.setFromCamera(maus, kVorn); return strahl.intersectObjects(dinge.filter(filter).map((d) => d.f))[0]; }
@@ -176,10 +176,13 @@ function schleife(jetzt) {
   requestAnimationFrame(schleife); const dt = Math.min(0.033, (jetzt - vorher) / 1000); vorher = jetzt; if (jetzt < b.halt) return;
   t += dt; hitze += (b.hitzeZiel - hitze) * Math.min(1, dt * 4.5); for (let i = 0; i < 2; i++) { dinge.forEach((d) => d.schritt(dt / 2, t)); b.gegner?.schritt(dt / 2, blick); }
   if ((fTakt += dt) > (ruhig ? 0.12 : 0.036)) {
-    fTakt = 0; const breit = 12 + hitze * 3; fSchale.schritt((x) => Math.max(0, 1.2 - (Math.abs(x - 29.5) / breit) ** 2 * 1.2), 0.055 - hitze * 0.0088, hitze);
-    const r = Math.max(0, Math.min(1, hitze - 3.7)); wand.visible = r > 0.02; if (wand.visible) fRand.schritt((x) => r * (0.75 + 0.35 * Math.sin(x * 0.12 + t * 2)), 0.034, hitze);
+    fTakt = 0;
     if (Math.random() < 0.2 + hitze * 0.12) funken((Math.random() < 0.5 ? -240 : 240) + (Math.random() - 0.5) * 60, 20, 1, 60, [funkenFarbe], 1);
   }
+  const farbig = glutfarben(hitze), k = Math.min(1.35, 0.42 + hitze * 0.19), ft = ruhig ? dt * 0.25 : dt; uhr.value = t; fx.tempo = EINST.tempo; fx.schritt(dt, ziel.height / 270);
+  for (const s of schalen) { s.f.setze(k, ft); if (hitze > 1.4 && !ruhig && Math.random() < hitze * dt * 5) fx.korn(s.f.position.x + (Math.random() - 0.5) * 0.7, 0.9, s.f.position.z, (Math.random() - 0.5) * 0.8, 1.4 + Math.random() * 2, 0, farbig[3 + (Math.random() * 3 | 0)], { l: 1.1, g: 0.6, w: (Math.random() - 0.5) * 3 }); }
+  wand.setze(Math.max(0, Math.min(1.1, (hitze - 3.4) * 0.8)), ft); for (const e of braende) e.f.setze(e.an ? Math.max(0, Math.min(1.3, (hitze - e.ab) * e.stark)) : 0, ft);
+  b.zoom *= Math.exp(-dt * 7); b.riss *= Math.exp(-dt * 7); b.welle += dt * 1.9; b.dunkel += (b.dunkelZiel - b.dunkel) * Math.min(1, dt * 5);
   const fl = ruhig ? 1 : 0.88 + Math.random() * 0.24; for (const s of schalen) { s.licht.intensity = (7 + hitze * 5) * fl; s.licht.color.set(hitze > 4.3 ? '#ff9070' : hitze > 2.8 ? '#d0b0ff' : '#c4f4b0'); s.gl.scale.setScalar(2.4 + hitze * 0.8); s.gl.material.opacity = 0.18 + hitze * 0.04 * fl; s.gl.material.color.copy(s.licht.color); }
   for (let i = 0; i < MAX; i++) { const p = teile[i]; if (p.l <= 0) { pPos[i * 3] = 99999; continue; } p.l -= dt; p.vy += (p.auf ? 190 : -900) * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt; pPos[i * 3] = Math.round(p.x / 3) * 3; pPos[i * 3 + 1] = Math.round(p.y / 3) * 3; pPos[i * 3 + 2] = p.z; }
   pGeo.attributes.position.needsUpdate = true;
@@ -188,7 +191,7 @@ function schleife(jetzt) {
   if (bewegt.bolzen) { if ((donner -= dt) < 0) { donner = 7 + Math.random() * 8; if (!sanft()) { blitzkraft = 1; bewegt.bolzen.position.copy(ort(100 + Math.random() * 330, 57, 38)); } rauschen(2.2, 0.22, 160, 0.5); } } blitzkraft = Math.max(0, blitzkraft - dt * 2.2); if (bewegt.bolzen) bewegt.bolzen.visible = blitzkraft > 0.45;
   if (!ruhig) blick.lerp(maus, Math.min(1, dt * 4)); b.wackel *= Math.exp(-dt * 9); const wx = (Math.random() - 0.5) * b.wackel, wy = (Math.random() - 0.5) * b.wackel;
   kamera.position.set(KP.x + blick.x * 0.42 + wx * 0.006, KP.y + blick.y * 0.16 + wy * 0.006, KP.z); kVorn.position.set(blick.x * 22 + wx, blick.y * 14 + wy, D); kVorn.lookAt(0, 0, 0);
-  post.uniforms.hitze.value = sanft() ? 0 : Math.max(0, hitze - 1); post.uniforms.t.value = t; post.uniforms.blitz.value = blitzkraft;
+  post.uniforms.hitze.value = sanft() ? 0 : Math.max(0, hitze - 1); post.uniforms.t.value = t; post.uniforms.blitz.value = blitzkraft; post.uniforms.riss.value = b.riss; post.uniforms.welle.value = b.welle; post.uniforms.dunkel.value = b.dunkel; kamera.fov = FOV - b.zoom; kamera.updateProjectionMatrix();
   renderer.setRenderTarget(ziel); renderer.setClearColor('#050309'); renderer.clear(); renderer.render(welt, kamera);
   renderer.setRenderTarget(null); renderer.clear(); renderer.render(postSzene, postKamera); renderer.clearDepth(); renderer.render(vorn, kVorn);
 }

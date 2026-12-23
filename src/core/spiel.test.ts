@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { Farbe, FluchId, Karte, Lauf } from './typen.ts';
+import type { Farbe, FluchId, Glanz, Karte, Lauf } from './typen.ts';
 import { erkenne } from './haende.ts';
 import { werte } from './wertung.ts';
 import * as S from './lauf.ts';
+import { glanzWuerfeln } from './regeln.ts';
 import { GAESTE } from '../inhalt/gaeste.ts';
 import { FIGUREN, FLUECHE, HERREN } from '../inhalt/gegner.ts';
 import { ERBE, PAECKCHEN, PFAENDER, RITUALE } from '../inhalt/waren.ts';
+import { GLANZ } from '../inhalt/glanz.ts';
 import { DECKS, GRADE } from '../inhalt/decks.ts';
 import { FREISCHALTUNGEN } from '../inhalt/freischaltungen.ts';
 import { abgleichen, gesperrt, istFrei, neuesProfil } from './profil.ts';
@@ -94,6 +96,34 @@ describe('Gäste', () => {
     ['reliquienhaendler', '9s', 1, (l) => { l.deck[0].zauber = l.deck[1].zauber = 'beseelt'; }, (w, o) => expect(w.fluch - o.fluch).toBe(4)],
     ['grenzgaengerin', '9s 9d 9s', 3, () => {}, (w, o) => expect(w.fluch - o.fluch).toBe(8)],
     ['zahnfee', '7s', 1, () => {}, (w, o) => expect([w.seelen - o.seelen, w.fluch - o.fluch]).toEqual([7, 7])],
+    ['hungerkuenstler', '9s 9d', 2, () => {}, (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.9)],
+    ['einzelgaenger', '9s', 1, () => {}, (w, o) => expect(w.seelen - o.seelen).toBe(27)],
+    ['rattenkoenig', '6s 6d', 2, () => {}, (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 2.2)],
+    ['zahlenmystiker', '14s 13d', 2, () => {}, (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 2.2)],
+    ['kartenlegerin', '9s 9d 4s 4d', 4, () => {}, (w, o) => expect(w.fluch).toBe(o.fluch * 2)],
+    ['himmelsleiter', '9s 9d', 2, (l) => l.kampf!.arten.push('hoch'), (w, o) => expect(w.fluch).toBe(o.fluch * 2)],
+    ['belagerer', '9s', 1, (l) => (l.kampf!.zuege = 2), (w, o) => expect(w.fluch - o.fluch).toBe(10)],
+    ['kartenhaus', '9s', 1, (l) => (l.gaeste[0].bonus = 4), (w, o) => expect(w.fluch - o.fluch).toBe(4)],
+    ['sturmglocke', '9s', 1, (l) => (l.kampf!.abwuerfe = 0), (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.9)],
+    ['totenschmaus', '9s', 1, (l) => (l.gaeste[0].bonus = 30), (w, o) => expect(w.seelen - o.seelen).toBe(30)],
+    ['familienfoto', '9s 4d 4a', 1, () => {}, (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.6)],
+    ['tuersteher', '9s 4d 4a 5p', 1, (l) => { l.kampf!.hand[1].zauber = 'beseelt'; l.kampf!.hand[2].glanz = 'silber'; }, (w, o) => expect(w.fluch - o.fluch).toBe(10)],
+    ['kraenzchen', '12s 12d', 1, () => {}, (w, o) => expect(w.fluch - o.fluch).toBe(10)],
+    ['hamsterin', '9s', 1, (l) => l.deck.push(...k('2s 3s')), (w, o) => expect(w.fluch - o.fluch).toBe(6)],
+    ['ascheurne', '9s', 1, (l) => (l.gaeste[0].bonus = 0.3), (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.3)],
+    ['auktionator', '9s', 1, (l) => (l.gaeste[0].bonus = 0.4), (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.4)],
+    ['bettelgraf', '9s', 1, (l) => (l.muenzen = 3), (w, o) => expect(w.fluch).toBe(o.fluch * 2)],
+    ['blutpakt', '9s', 1, (l) => (l.muenzen = 2), (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 2.2)],
+    ['chirurg', '9s', 1, () => {}, (w, o) => expect(w.punkte).toBe(o.punkte)],
+    ['kuppler', '9s', 1, (l) => { const g = (id: string) => ({ id, wert: 1, bonus: 0 }); l.gaeste = [g('pfandleiher'), l.gaeste[0], g('rabenpost')]; }, (w, o) => expect(w.fluch).toBe(o.fluch * 2)],
+    ['vergolderin', '9s', 1, () => {}, (w, o) => expect(w.punkte).toBe(o.punkte)],
+    ['totenwache', '9s', 1, () => {}, (w, o) => expect(w.punkte).toBe(o.punkte)],
+    ['trumpfkoenig', '2s 4s 6s 8s 10s', 5, () => {}, (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.35 ** 4)],
+    ['sensenmann', '9s', 1, () => {}, (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.6)],
+    ['kapellmeisterin', '9s', 1, (l) => l.gaeste.push({ id: 'hexenkessel', wert: 1, bonus: 0 }, { id: 'rabenpost', wert: 1, bonus: 0 }), (w, o) => expect(w.fluch - o.fluch).toBe(10)],
+    ['goldkoenig', '9s 9d', 2, (l) => (l.kampf!.hand[1].zauber = 'vergoldet'), (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.3)],
+    ['lichterkoenigin', '9s', 1, (l) => (l.gaeste[0].glanz = 'silber'), (w, o) => expect(w.fluch).toBeCloseTo(o.fluch * 1.4)],
+    ['hauskind', '9s 9d 4a 2p', 4, () => {}, (w, o) => { expect(w.seelen - o.seelen).toBe(6); expect(w.fluch).toBeCloseTo(o.fluch * 1.35 ** 2); }],
   ];
   it.each(faelle)('%s', (id, hand, n, vor, pruefe) => {
     const mit = kampf(hand, { gaeste: [id] }), ohne = kampf(hand); vor(mit); ohne.kampf!.haende = mit.kampf!.haende;
@@ -140,6 +170,7 @@ describe('Pfänder', () => {
   const boss = (l: Lauf) => { S.ueberspringen(l); Object.assign(l.gegner[2], { fluch: 'zwillinge', leben: 1000 }); S.kaempfen(l); return l; };
   const pruefung: Record<string, () => void> = {
     blutgeld: () => expect(mit('blutgeld').muenzen).toBe(12), gastrecht: () => expect(imLaden(mit('gastrecht')).laden!.waren[0].preis).toBe(0), salzkreis: () => expect(boss(mit('salzkreis')).kampf!.max).toBe(750),
+    scherbe: () => expect(imLaden(mit('scherbe')).laden!.waren[0].glanz).toBeTruthy(),
     drittehand: () => { const l = mit('drittehand'); S.kaempfen(l); expect([l.kampf!.haende, l.kampf!.abwuerfe]).toEqual([5, 4]); }, altesbuch: () => expect(mit('altesbuch').stufen.paar).toBe(3), fremder: () => expect(mit('fremder').gaeste).toHaveLength(1),
     wuerfel: () => { const l = imLaden(mit('wuerfel')); const m = l.muenzen; for (let i = 0; i < 3; i++) S.neuMischen(l); expect(l.muenzen).toBe(m); S.neuMischen(l); expect(l.muenzen).toBe(m - 4); }, kerze: () => { const l = boss(mit('kerze')); l.kampf!.hand = k('9s 9d 2a'); expect(wert(l, 2).gesperrt).toBeNull(); l.kampf!.zuege = 2; expect(wert(l, 2).gesperrt).toBeTruthy(); },
   };
@@ -148,16 +179,17 @@ describe('Pfänder', () => {
 
 describe('Laden', () => {
   const laden = () => { const l = S.neuerLauf(11); S.kaempfen(l); l.kampf!.leben = 1; S.ausspielen(l, erste(l, 1)); S.einstreichen(l); l.muenzen = 100; return l; };
-  it.each(Object.keys(RITUALE))('Ritual %s', (id) => {
+  it.each(Object.keys(RITUALE).filter((r) => r !== 'weihe'))('Ritual %s', (id) => {
     const l = laden(); l.laden!.waren = [{ art: 'ritual', id, preis: 3 }]; S.kaufen(l, 0); const r = l.laden!.ritual!, x = { ...r.karten[0] }, n = l.deck.length; expect(r.karten).toHaveLength(6); expect(() => S.ladenVerlassen(l)).toThrow();
     S.ritualVollziehen(l, [x.id]); const y = l.deck.find((c) => c.id === x.id); const { tat } = RITUALE[id];
-    if (tat === 'weg') expect(y).toBeUndefined(); else if (tat === 'kopie') expect(l.deck).toHaveLength(n + 1); else if (tat === 'farbe') expect(y!.farbe).toBe(r.ziel); else if (tat === 'rang') expect(y!.rang).toBe(x.rang === 14 ? 2 : x.rang + 1); else expect(y!.zauber).toBe(tat);
+    if (tat === 'weg') expect(y).toBeUndefined(); else if (tat === 'kopie') expect(l.deck).toHaveLength(n + 1); else if (tat === 'farbe') expect(y!.farbe).toBe(r.ziel); else if (tat === 'rang') expect(y!.rang).toBe(x.rang === 14 ? 2 : x.rang + 1); else if (tat === 'glanz') expect(y!.glanz).toBeTruthy(); else expect(y!.zauber).toBe(tat);
   });
+  it('Nachtweihe gibt sofort Glanz und ist sonst nicht kaufbar', () => { const l = laden(); l.laden!.waren = [{ art: 'ritual', id: 'weihe', preis: 6 }]; expect(() => S.kaufen(l, 0)).toThrow(); l.gaeste = [{ id: 'echo', wert: 2, bonus: 0 }]; S.kaufen(l, 0); expect(l.gaeste[0].glanz).toBeTruthy(); expect(l.laden!.ritual).toBeNull(); });
   it.each(Object.keys(ERBE))('Erbstück %s', (id) => {
     const l = laden(); l.laden!.erbstueck = id; S.erbstueckKaufen(l); expect(l.muenzen).toBe(100 - ERBE[id].preis); l.muenzen = 40;
     if (id === 'stuhl') expect(S.plaetze(l)).toBe(6); if (id === 'sparschwein') expect(S.zinsen(l)).toBe(8); else expect(S.zinsen(l)).toBe(4);
     S.ladenVerlassen(l); S.kaempfen(l); if (id === 'knochenhand') expect(l.kampf!.haende).toBe(5); if (id === 'muellgrube') expect(l.kampf!.abwuerfe).toBe(4); if (id === 'aermel') expect(l.kampf!.hand).toHaveLength(9);
-    l.kampf!.leben = 1; S.ausspielen(l, erste(l, 1)); S.einstreichen(l); if (id === 'schaukasten') expect(l.laden!.waren).toHaveLength(4); if (id === 'gluecksmuenze') expect(S.mischpreis(l)).toBe(2); if (id === 'schuldschein') expect(l.laden!.waren[0].preis).toBe(GAESTE[l.laden!.waren[0].id].preis - 1);
+    l.kampf!.leben = 1; S.ausspielen(l, erste(l, 1)); S.einstreichen(l); if (id === 'schaukasten') expect(l.laden!.waren).toHaveLength(4); if (id === 'gluecksmuenze') expect(S.mischpreis(l)).toBe(2); if (id === 'schuldschein') { const w = l.laden!.waren[0]; expect(w.preis).toBe(GAESTE[w.id].preis + (w.glanz ? GLANZ[w.glanz].preis : 0) - 1); };
   });
   it('Seite hebt die Stufe, voller Tisch blockiert Gäste', () => { const l = laden(); l.laden!.waren = [{ art: 'seite', id: 'flush', preis: 3 }, { art: 'gast', id: 'echo', preis: 7 }]; S.kaufen(l, 0); expect(l.stufen.flush).toBe(2); l.gaeste = Array.from({ length: 5 }, () => ({ id: 'hexenkessel', wert: 2, bonus: 0 })); expect(() => S.kaufen(l, 0)).toThrow(); S.verkaufen(l, 0); S.kaufen(l, 0); expect(l.gaeste.at(-1)!.id).toBe('echo'); });
 });
@@ -226,8 +258,41 @@ describe('Freischaltungen', () => {
     knochen: (l) => (l.nacht = 3), grab: (l) => (l.gespielt.flush = 5), pfand: (l) => (l.uebersprungen = 4), fluch: (l) => (l.nacht = 4), bibliothek: (l) => (l.stufen.paar = 6), erben: (l) => (l.erbe = ['a', 'b', 'c']), gastmahl: (l) => (l.phase = 'gewonnen'),
     doppelgaengerin: (l) => (l.gaeste = ['echo', 'pfandleiher', 'rabenpost', 'teppich', 'kellerhund'].map((id) => ({ id, wert: 1, bonus: 0 }))), exorzistin: (l) => (l.nacht = 5), fluchfresser: (l) => (l.nacht = 6), blutegel: (l) => (l.besterTreffer = 5000), henker: (l) => (l.besterTreffer = 25000),
     zahnfee: (l) => (l.gespielt.vierling = 1), bauchredner: (l) => (l.gespielt.strassenflush = 1), goldzahn: (l) => (l.muenzen = 40), erbschleicher: (l) => (l.erbe = ['a', 'b']), faehrmann: (l) => (l.uebersprungen = 2), medium: (l) => l.deck.slice(0, 5).forEach((c) => (c.zauber = 'beseelt')), reliquienhaendler: (l) => l.deck.slice(0, 3).forEach((c) => (c.zauber = 'beseelt')),
+    ascheurne: (l) => l.deck.splice(0, 6), lichterkoenigin: (l) => (l.gaeste = ['echo', 'rabenpost', 'teppich'].map((id) => ({ id, wert: 1, bonus: 0, glanz: 'silber' as const }))), goldkoenig: (l) => (l.muenzen = 60), trumpfkoenig: (l) => (l.phase = 'gewonnen'),
     schulmeister: (l) => (l.stufen.paar = 4), meuchlerin: (l) => (l.phase = 'beute'), kellermeister: (l) => { l.phase = 'beute'; l.kampf!.haende = 0; }, geizhals: (l) => { l.phase = 'beute'; l.tor = 2; }, stuhltaenzer: (l) => (l.verkauft = 3),
   };
   it.each(Object.keys(FREISCHALTUNGEN))('%s', (id) => { const p = neuesProfil(); expect(abgleichen(p, leer()).ids).toEqual([]); const l = leer(); erfuellt[id](l); expect(abgleichen(p, l).ids).toContain(id); expect(abgleichen(p, l).ids).toEqual([]); expect(istFrei(p, id)).toBe(true); });
   it('ein Sieg zählt genau einmal und öffnet die nächste Stufe', () => { const p = neuesProfil(), l = leer(); l.phase = 'gewonnen'; expect(abgleichen(p, l).grad).toBe(true); abgleichen(p, l); expect([p.siege, p.grad, p.deckGrad.alt]).toEqual([1, 2, 1]); });
+});
+
+describe('Glanz und neue Kartenzauber', () => {
+  const eine = (x: Partial<Karte>) => { const l = kampf('9s 4d'); Object.assign(l.kampf!.hand[0], x); return wert(l, 1); }, ohne = wert(kampf('9s 4d'), 1);
+  it('auf Karten', () => { expect(eine({ glanz: 'silber' }).seelen - ohne.seelen).toBe(45); expect(eine({ glanz: 'blutglas' }).fluch - ohne.fluch).toBe(7); expect(eine({ glanz: 'irrlicht' }).fluch).toBeCloseTo(ohne.fluch * 1.4); expect(eine({ zauber: 'brennend' }).fluch).toBeCloseTo(ohne.fluch * 1.6); });
+  it('auf Gästen: Silber und Blutglas vor, Irrlicht nach ihrer Wirkung', () => { const g = (glanz: Glanz) => { const l = kampf('9s', { gaeste: ['hexenkessel'] }); l.gaeste[0].glanz = glanz; return wert(l, 1); }; expect(g('silber').seelen - ohne.seelen).toBe(45); expect(g('blutglas').fluch).toBe(1 + 7 + 5); expect(g('irrlicht').fluch).toBeCloseTo((1 + 5) * 1.4); });
+  it('schlafende Gäste glänzen nicht', () => { const l = kampf('9s', { gaeste: ['pfandleiher'], fluch: 'schlaf' }); l.gaeste[0].glanz = 'blutglas'; expect(wert(l, 1).fluch).toBe(1); });
+  it('Lauernd wirkt nur auf der Hand', () => { const l = kampf('9s 4d'); l.kampf!.hand[1].zauber = 'lauernd'; expect(wert(l, 1).fluch).toBeCloseTo(1.3); expect(werte(l, [l.kampf!.hand[1]]).fluch).toBe(1); });
+  it('Grabgold zahlt bei Sieg für Gast und Handkarte', () => { const l = kampf('9s 4d 5a', { gaeste: ['hexenkessel'], leben: 1 }); l.gaeste[0].glanz = 'gold'; l.kampf!.hand[0].glanz = l.kampf!.hand[1].glanz = 'gold'; S.ausspielen(l, erste(l, 1)); expect(l.beute!.gaeste).toBe(6); });
+  it('Schattenriss braucht keinen Stuhl', () => { const l = S.neuerLauf(5); l.gaeste = Array.from({ length: 5 }, () => ({ id: 'hexenkessel', wert: 2, bonus: 0 })); expect(S.kaufbar(l, { art: 'gast', id: 'echo', preis: 0 })).toBeTruthy(); expect(S.kaufbar(l, { art: 'gast', id: 'echo', preis: 0, glanz: 'schatten' })).toBeNull(); l.gaeste.push({ id: 'echo', wert: 2, bonus: 0, glanz: 'schatten' }); expect(S.plaetze(l)).toBe(6); });
+  it('brennende Karten zerfallen nach 4 Händen, auch nach dem Laden, und nähren die Ascheurne', () => {
+    let l = kampf('9s', { gaeste: ['ascheurne'] }); const id = l.deck[0].id; l.deck[0].zauber = 'brennend';
+    for (let i = 0; i < 4; i++) { expect(l.deck.some((c) => c.id === id)).toBe(true); l.kampf!.hand = [structuredClone(l.deck.find((c) => c.id === id)!), ...k('2d 3a')]; l.kampf!.haende = 4; S.ausspielen(l, [id]); l = JSON.parse(JSON.stringify(l)); }
+    expect(l.deck.some((c) => c.id === id)).toBe(false); expect(l.gaeste[0].bonus).toBe(0.15);
+  });
+  it('Glanz kommt vor, und das Prisma verdoppelt ihn', () => { const n = (erbe: string[]) => { const l = S.neuerLauf(5); l.erbe = erbe; return Array.from({ length: 4000 }, () => glanzWuerfeln(l)).filter(Boolean).length / 4000; }; expect(n([])).toBeCloseTo(0.16, 1); expect(n(['prisma'])).toBeCloseTo(0.32, 1); });
+});
+
+describe('Neue Gäste außerhalb der Wertung', () => {
+  it('Kartenhaus wächst und stürzt beim Abwurf ein', () => { const l = kampf('2s 3d 4a 5p', { gaeste: ['kartenhaus'] }); S.ausspielen(l, erste(l, 1)); expect(l.gaeste[0].bonus).toBe(2); S.abwerfen(l, erste(l, 1)); expect(l.gaeste[0].bonus).toBe(0); });
+  it('Totenschmaus sammelt Abwürfe für genau eine Hand', () => { const l = kampf('9s 13d 4a 5p', { gaeste: ['totenschmaus'] }); S.abwerfen(l, erste(l, 2)); expect(l.gaeste[0].bonus).toBe(38); S.ausspielen(l, erste(l, 1)); expect(l.gaeste[0].bonus).toBe(0); });
+  it('Auktionator wächst nur an anderen Verkäufen', () => { const l = kampf('2s', { gaeste: ['auktionator', 'echo'] }); S.verkaufen(l, 1); expect(l.gaeste[0].bonus).toBe(0.2); });
+  it('Blutpakt kostet Münzen und ruht ohne', () => { const l = kampf('2s 3d', { gaeste: ['blutpakt'] }); l.muenzen = 3; S.ausspielen(l, erste(l, 1)); expect(l.muenzen).toBe(1); expect(wert(l, 1).fluch).toBe(1); });
+  it('Totenwache gibt 2 Hände und geht', () => { const l = kampf('2s 3d 4a', { gaeste: ['totenwache', 'echo'] }); l.kampf!.haende = 1; const z = S.ausspielen(l, erste(l, 1)); expect([z.gerettet, z.ende, l.kampf!.haende]).toEqual(['totenwache', null, 2]); expect(l.gaeste.map((g) => g.id)).toEqual(['echo']); });
+  it('Sensenmann holt fast besiegte Gegner', () => { const l = kampf('2s 3d', { gaeste: ['sensenmann'], leben: 1000 }); l.kampf!.leben = 150; expect(S.ausspielen(l, erste(l, 1)).ende).toBe('sieg'); });
+  it('Chirurg zahlt nur für saubere Siege', () => { const l = kampf('9s', { gaeste: ['chirurg'], leben: 14 }); S.ausspielen(l, erste(l, 1)); expect(l.beute!.gaeste).toBe(7); const m = kampf('9s', { gaeste: ['chirurg'], leben: 5 }); S.ausspielen(m, erste(m, 1)); expect(m.beute!.gaeste).toBe(0); });
+  it('Vergolderin verleiht nach dem Hausherrn Glanz, Goldkönig vergoldet dauerhaft', () => { const l = kampf('9s', { gaeste: ['vergolderin'], leben: 1 }); l.tor = 2; S.ausspielen(l, erste(l, 1)); expect(l.gaeste[0].glanz).toBeTruthy(); const m = kampf('9s 2d', { gaeste: ['goldkoenig'] }); m.kampf!.hand[0] = m.deck[0]; S.ausspielen(m, [m.deck[0].id]); expect(m.deck[0].zauber).toBe('vergoldet'); });
+  it('Kuppler verlangt gleiche Seltenheit', () => expect(wert(kampf('9s', { gaeste: ['pfandleiher', 'kuppler', 'teppich'] }), 1).fluch).toBe(1));
+  it('Lichterkönigin trägt immer Irrlicht, Königsgrab zeigt nur sehr seltene und legendäre Gäste', () => {
+    const l = S.neuerLauf(5); S.kaempfen(l); l.kampf!.leben = 1; S.ausspielen(l, erste(l, 1)); S.einstreichen(l); let licht = 0;
+    for (let i = 0; i < 80; i++) { l.muenzen = 99; l.laden!.offen = null; l.laden!.paeckchen = ['thron']; S.paeckchenOeffnen(l, 0); for (const w of l.laden!.offen!.waren) { expect(GAESTE[w.id].selten).toBeGreaterThan(1); if (w.id === 'lichterkoenigin') { licht++; expect(w.glanz).toBe('irrlicht'); } } } expect(licht).toBeGreaterThan(0);
+  });
 });
