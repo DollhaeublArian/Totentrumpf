@@ -1,0 +1,70 @@
+@font-face{font-family:'Jersey 10';src:url(/jersey-10.woff2) format('woff2')}
+@font-face{font-family:'Jersey 15';src:url(/jersey-15.woff2) format('woff2')}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#050309;font-family:'Jersey 15',monospace;color:#f4ecd4}
+[hidden]{display:none!important}
+#rahmen{position:absolute;inset:0;display:grid;place-items:center}
+#buehne{position:relative}
+#welt{display:block;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:#3a3450;box-shadow:inset 0 3px #7a7498,inset 0 -4px #1a1628,0 0 0 2px #0d0814;padding:6px 14px 9px;min-height:44px}
+button.haupt{background:#a01828;box-shadow:inset 0 3px #e8584a,inset 0 -4px #4a0c18,0 0 0 2px #0d0814}
+button:not(:disabled):active{translate:0 2px}
+button:disabled{filter:grayscale(.8) brightness(.55);cursor:default}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.reihe{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+/* Kampf */
+.knopf{position:absolute;right:3%;width:7.2em;padding:.25em .4em .35em;min-height:0;font-size:2.3em;line-height:1}
+.knopf small{display:block;font-size:max(12px,.62em);color:#ffd0a8}
+#spielen{bottom:14.5%}#abwerfen{bottom:3.5%}
+#werkzeug{position:absolute;right:1.2%;top:2%;display:flex;gap:8px}
+#werkzeug button{min-height:0;padding:.3em .7em .42em;font-size:max(14px,1.5em)}
+#stand{white-space:pre-line;line-height:1.05;position:absolute;left:1.6%;bottom:2.5%;font-size:max(14px,1.8em);color:#f6e8a8;text-shadow:0 2px #0d0814}
+#fluch{position:absolute;right:1.2%;top:9.5%;width:19em;padding:.6em .8em;font-size:max(13px,1.3em);line-height:1.12;background:#1d0b14e8;box-shadow:0 0 0 .15em #0d0814,inset 0 0 0 .12em #a01828}
+#fluch b{display:block;font-size:1.2em;font-weight:400;color:#ff7a5a}#fluch span+b{margin-top:.5em}#fluch i{display:block;margin-top:.4em;font-style:normal;color:#a8e8c8}
+#tipp,#gastmenue{position:absolute;top:21%;translate:-50% 0;width:17em;padding:.6em .8em;background:#150e1e;box-shadow:0 0 0 .2em #0d0814,inset 0 0 0 .15em #694226;font-size:max(15px,1.45em);line-height:1.15;text-align:center;z-index:2}
+#tipp{pointer-events:none}
+#tipp b,#gastmenue b{display:block;font-size:1.25em;font-weight:400;color:#f0503a}
+#gastmenue{min-width:270px}#gastmenue .reihe{justify-content:center;gap:6px;margin:10px 0 8px}#gastmenue button{padding:4px 10px 7px}
+#rede{position:absolute;left:62.5%;top:30%;max-width:13em;padding:.6em .8em;background:#f0e4c0;color:#1a0f1c;font-size:max(15px,1.7em);line-height:1.1;box-shadow:0 0 0 .18em #0d0814,.3em .3em 0 .1em #0d081499;pointer-events:none}
+#rede::before{content:'';position:absolute;left:-.75em;top:1em;border:.4em solid transparent;border-right-color:#f0e4c0}
+#meldung{position:fixed;left:50%;top:18px;translate:-50% 0;z-index:5;padding:10px 20px 13px;font-size:24px;background:#a01828;box-shadow:0 0 0 4px #0d0814}
+/* Tafeln */
+#tafel{position:fixed;left:50%;translate:-50% 0;z-index:3;width:min(1080px,96vw);max-height:92vh;overflow:auto;padding:20px 24px;background:#150e1ef2;box-shadow:0 0 0 4px #0d0814,inset 0 0 0 3px #694226;font-size:20px;line-height:1.18}
+#tafel h1{font-size:clamp(48px,11vh,104px);font-weight:400;line-height:.95;color:#f0503a;text-shadow:0 5px #4a0c18}
+#tafel h2{font-size:34px;font-weight:400;line-height:1;color:#f0503a}
+#tafel h3{font-size:22px;font-weight:400}
+#tafel.titel{top:7vh;width:min(760px,94vw);background:none;box-shadow:none;text-align:center}
+#tafel.titel p{margin:12px 0 16px;font-size:24px;text-shadow:0 2px #0d0814,0 0 8px #0d0814}#tafel.titel .reihe{justify-content:center}
+#tafel.auswahl{top:50%;translate:-50% -50%}
+.auswahl>p{margin:6px 0 12px;color:#c8bca8}.auswahl .aktiv{color:#a8e8c8}
+.tueren{display:grid;grid-template-columns:repeat(3,minmax(230px,1fr));gap:16px;overflow-x:auto;padding:4px}
+.tuer{display:flex;flex-direction:column;gap:7px;padding:12px;background:#221730;box-shadow:0 0 0 3px #0d0814}
+.tuer canvas{width:100%;max-width:300px;align-self:center;image-rendering:pixelated;background:linear-gradient(#0d0814,#2a1a38)}
+.tuer.herr{background:#2e0f1c}.tuer.jetzt{box-shadow:0 0 0 3px #0d0814,0 0 0 6px #f0503a}.tuer.vorbei{opacity:.45}.tuer.vorbei canvas{filter:grayscale(1)}
+.leben{font-size:32px;color:#ff7a5a;line-height:1}.leben small{font-size:18px;color:#c8bca8}
+.fluch b,.pfand b{display:block;font-weight:400;color:#ffb08a}.pfand{margin-top:auto;padding-top:8px;border-top:3px dashed #4a3658}.pfand b{color:#a8e8c8}.pfand button{display:block;width:100%;margin-top:8px}
+#tafel.beute,#tafel.ritual{top:50%;translate:-50% -50%;width:min(520px,94vw)}#tafel.ritual{width:min(820px,96vw)}
+dl{display:grid;grid-template-columns:1fr auto;gap:8px 20px;margin:14px 0 18px;font-size:22px}dd{margin:0;text-align:right;color:#f6e8a8}
+.beute dt,.beute dd{animation:rein .25s calc(var(--i)*.22s + .15s) both steps(4)}@keyframes rein{from{opacity:0;translate:-12px 0}}
+#tafel.laden{bottom:10px;width:min(1240px,97vw);max-height:58vh;padding:14px 20px}
+.laden header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px}.laden .geld{margin-right:auto;font-size:26px;color:#f6e8a8}
+.waren{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+.ware{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto 1fr auto;gap:2px 10px;padding:10px;background:#221730;box-shadow:0 0 0 3px #0d0814;font-size:18px;line-height:1.1}
+.ware canvas{width:60px;grid-row:1/4;image-rendering:pixelated}.ware>button,.ware>.reihe{grid-column:1/-1;margin-top:6px}.ware b{font-weight:400;font-size:21px;color:#ffb08a}.ware small{color:#b0a4c0;font-size:16px}
+.ware.erbe{background:#33230f}.ware.klein{grid-template-rows:auto 1fr auto}.ware.klein canvas{width:46px;grid-row:1/3}.ware.klein .reihe{justify-content:center;flex-wrap:nowrap;gap:5px}.ware.klein button{padding:2px 9px 5px;font-size:17px}
+.gaeste{margin-top:12px}.gaeste h3{margin-bottom:8px}.frei{align-self:center;color:#b0a4c0;padding:12px}
+.karten{justify-content:center;margin:16px 0}.wahlkarte{padding:0;background:none;box-shadow:none;min-height:0}.wahlkarte canvas{display:block;width:clamp(64px,12vw,104px);image-rendering:pixelated}.wahlkarte[aria-pressed=true]{translate:0 -10px;outline:4px solid #f0503a;outline-offset:2px}
+#tafel.ende{top:50%;translate:-50% -50%;width:min(600px,94vw)}.ende p{margin-top:8px}.ende.sieg h2{color:#f6e8a8}
+/* Dialog */
+dialog{margin:auto;width:min(720px,94vw);max-height:92vh;overflow:auto;padding:22px;border:0;background:#1a1426;color:#f4ecd4;box-shadow:0 0 0 4px #0d0814,inset 0 0 0 3px #694226;font-size:20px;line-height:1.2}
+dialog::backdrop{background:#050309c0}
+dialog h2{font-weight:400;font-size:34px;color:#f0503a}dialog h3{font-weight:400;font-size:24px;margin:16px 0 6px}dialog form>button{margin:14px 10px 0 0}dialog ol{padding-left:1.3em;margin:12px 0}dialog li{margin:8px 0}
+table{width:100%;border-collapse:collapse;margin-top:10px}th{font-weight:400;text-align:left;color:#b0a4c0}td,th{padding:3px 8px 3px 0}tbody tr:nth-child(odd){background:#251b36}
+.deckreihe{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0;align-items:center}.deckreihe b{width:5em;font-weight:400}.deckreihe span{min-width:1.6em;text-align:center;background:#e9ddb9;color:#1a0f1c;padding:0 4px 2px}.deckreihe .weg{opacity:.25}.beseelt{box-shadow:0 0 0 2px #3f9a84}.besessen{box-shadow:0 0 0 2px #ec4a3c}.vergoldet{box-shadow:0 0 0 2px #d6ae58}
+fieldset{border:0;padding:0;margin:10px 0 14px}legend{padding:0 0 8px}
+#orte{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#orte label{position:relative;cursor:pointer;text-align:center}#orte input{position:absolute;opacity:0}#orte canvas{display:block;width:100%;image-rendering:pixelated;box-shadow:0 0 0 3px #0d0814}#orte input:checked+canvas{box-shadow:0 0 0 4px #f0503a}#orte input:focus-visible+canvas{outline:3px solid #fff;outline-offset:6px}
+.schalter{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer;margin-right:12px}.schalter input{width:24px;height:24px;accent-color:#d83a38}
+#drehen{display:none;position:fixed;inset:0;z-index:9;place-items:center;text-align:center;padding:30px;background:#0d0814;font-size:28px}
+@media (orientation:portrait) and (max-width:600px){#drehen{display:grid}}
+@media (max-height:480px){#tafel{padding:12px 14px;font-size:17px}#tafel h2{font-size:26px}.auswahl>p{display:none}.auswahl .aktiv{display:block;margin:4px 0}.tuer canvas{width:auto;height:84px}.tuer{padding:8px;gap:4px}#tafel.laden{max-height:88vh}.ware canvas{width:50px}.leben{font-size:24px}#tafel.titel p{margin:8px 0 14px;font-size:19px}}
+@media (prefers-reduced-motion:reduce){.beute dt,.beute dd{animation:none}}
