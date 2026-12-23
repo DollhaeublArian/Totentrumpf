@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Poker-Roguelike in einem verwunschenen Haus. Acht Nächte, zehn Hausherren, ein Kartendeck.">
+<title>Totentrumpf</title>
+<link rel="stylesheet" href="/src/ui/stil.css">
+</head>
+<body>
+<div id="rahmen"><main id="buehne">
+  <canvas id="welt" aria-label="Spieltisch. Karten mit den Tasten 1 bis 9 wählen."></canvas>
+  <div id="stand" hidden></div>
+  <div id="fluch" hidden></div>
+  <div id="tipp" role="tooltip" hidden></div>
+  <div id="gastmenue" hidden></div>
+  <div id="rede" aria-live="polite" hidden></div>
+  <button id="spielen" class="knopf haupt" hidden>Ausspielen<small id="hz"></small></button>
+  <button id="abwerfen" class="knopf" hidden>Abwerfen<small id="az"></small></button>
+  <div id="werkzeug"><button id="buch" hidden>Hände und Deck</button><button id="oeffnen">Einstellungen</button></div>
+</main></div>
+<section id="tafel" hidden></section>
+<div id="meldung" role="status" hidden></div>
+<dialog id="dialog" aria-labelledby="dtitel"></dialog>
+<div id="drehen">Dreh dein Handy ins Querformat.</div>
+<script type="module" src="/src/ui/spiel.js"></script>
+</body>
+</html>
