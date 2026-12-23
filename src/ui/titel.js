@@ -6,7 +6,9 @@ import { klang, rauschen } from './ton.js';
 import { $, h } from './dom.js';
 import { ruhig } from './einstellungen.js';
 
-const NACHT = ['#0d0814', '#1a1026', '#2c1a3c', '#452a58'], GLUTROT = ['#5a0a14', '#c02a20', '#ff7a30', '#ffe0a0'];
+import { NACHT, kartenrahmen } from '../bild/menue.js';
+
+const GLUTROT = ['#5a0a14', '#c02a20', '#ff7a30', '#ffe0a0'];
 const gross = (b) => b.flatMap((z) => { const q = [...z].map((c) => c + c).join(''); return [q, q]; });
 /** Motive der Menükarten, Zeichenfläche 72×70 */
 const MOTIV = {
@@ -17,11 +19,10 @@ const MOTIV = {
   einstellungen: (p) => { for (let i = 0; i < 8; i++) { const a = i * 0.785; p.ell(36 + Math.cos(a) * 21, 35 + Math.sin(a) * 21, 6, 6, EISEN); } p.ell(36, 35, 21, 21, EISEN); p.ell(36, 35, 14, 14, [T, '#241a30']); p.muster(gross(FARBEN.schaedel.b), 25, 25, GOLD); },
 };
 function menuekarte(id, name, zusatz) {
-  const p = new Pix(88, 104), haupt = id === 'neu' || id === 'weiter';
-  p.rect(1, 1, 86, 102, haupt ? GOLD : EISEN, (u, v, x, y) => 0.95 - v * 0.5 - ((x * 7 + y * 3) % 13 ? 0 : 0.3)); p.rect(4, 4, 80, 96, NACHT, (u, v) => 0.95 - Math.hypot(u - 0.5, v - 0.36) * 1.3);
+  const haupt = id === 'neu' || id === 'weiter', p = kartenrahmen(88, 104, haupt ? GOLD : EISEN);
   const m = new Pix(72, 70); MOTIV[id](m); m.kontur(T).auf(p, 8, 5); p.rect(4, 76, 80, 24, haupt ? BLUT : NACHT, (u, v) => 0.5 - v * 0.4); p.linie(4, 76, 83, 76, haupt ? GOLD[3] : EISEN[3]);
   const t = textPix(zusatz ? 'Weiter' : name, 10, ['#e8d0a0', '#fffbe8'], { rand: T }); t.auf(p, Math.round(44 - t.w / 2), zusatz ? 76 : 82); if (zusatz) { const z = textPix(zusatz, 10, ['#d08a50', '#ffd0a0'], { rand: T }); z.auf(p, Math.round(44 - z.w / 2), 88); }
-  for (const [x, y] of [[1, 1], [86, 1], [1, 102], [86, 102]]) p.d[(y * p.w + x) * 4 + 3] = 0; return p.kontur(T);
+  return p.kontur(T);
 }
 
 let da = null, feuer = null;
@@ -45,14 +46,18 @@ export function titelAn(punkte) {
   })); nav().hidden = false;
   gegnerreigen(ich);
 }
-async function gegnerreigen(ich) {
+async function gegnerreigen(ich) { await reigen(() => da === ich); }
+/** Gegner lösen sich am Tisch ab, solange aktiv() gilt */
+export async function reigen(aktiv) {
   const wer = Object.values(FIGUREN).filter((f) => f.art !== 'haendler').sort(() => Math.random() - 0.5); await schlaf(500);
-  for (let i = 0; da === ich; i++) {
-    const g = setzeGegner(wer[i % wer.length]); g.koerper.position.y -= 0.55; // Platz für den Schriftzug
-    await schlaf(3600); if (da !== ich) return; g.lachen(); await schlaf(3000); if (da !== ich) return; g.angriff(() => { b.hitzeZiel = 3.2; setTimeout(() => da === ich && (b.hitzeZiel = 2.1), 500); }, 0.35);
-    await schlaf(4200); if (da !== ich) return; g.gehen(); await schlaf(900);
+  for (let i = 0; aktiv(); i++) {
+    const g = setzeTief(wer[i % wer.length]);
+    await schlaf(3600); if (!aktiv()) return; g.lachen(); await schlaf(3000); if (!aktiv()) return; g.angriff(() => { b.hitzeZiel = 3.2; setTimeout(() => aktiv() && (b.hitzeZiel = 2.1), 500); }, 0.35);
+    await schlaf(4200); if (!aktiv()) return; g.gehen(); await schlaf(900);
   }
 }
+/** Setzt einen Gegner etwas tiefer, damit oben Platz für den Schriftzug bleibt */
+export function setzeTief(def) { const g = setzeGegner(def); g.koerper.position.y -= 0.55; return g; }
 /** Blendet den Titel aus; sofort: ohne Abgang */
 export function titelAus(sofort = false) {
   nav().hidden = true; nav().replaceChildren(); b.dunkelZiel = 0; const alt = da; da = null; if (!alt) return; for (const f of feuer ?? []) f.an = false;

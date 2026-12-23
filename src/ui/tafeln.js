@@ -1,128 +1,152 @@
-import { $, h, zahl, muenzen } from './dom.js';
+import { h, zahl, muenzen } from './dom.js';
 import * as S from '../core/lauf.ts';
 import { ARTEN, HAENDE, grundwert } from '../core/haende.ts';
-import { FARBEN } from '../core/typen.ts';
 import { GAESTE } from '../inhalt/gaeste.ts';
 import { FIGUREN, FLUECHE } from '../inhalt/gegner.ts';
 import { ERBE, FARBNAME, PAECKCHEN, PFAENDER, RITUALE } from '../inhalt/waren.ts';
 import { DECKS, GRADE } from '../inhalt/decks.ts';
 import { FREISCHALTUNGEN } from '../inhalt/freischaltungen.ts';
+import { GLANZ, ZAUBER } from '../inhalt/glanz.ts';
 import { istFrei } from '../core/profil.ts';
 import { vorbild } from '../core/wertung.ts';
-import { erbstueck, paeckchen, ritual, seite } from '../bild/gaeste.js';
-import { brustbild, deckbild } from '../bild/gegner.js';
-import { karte } from '../bild/bilder.js';
+import { Pix, textPix } from '../bild/pixel.js';
+import { T, karte } from '../bild/bilder.js';
+import { erbstueck, muenze, paeckchen, ritual, seite } from '../bild/gaeste.js';
+import { deckbild } from '../bild/gegner.js';
+import * as M from '../bild/menue.js';
+import { b, einschlag, funken, fx, hoehe, setzeGegner } from './buehne.js';
+import { RAMPE } from './effekte.js';
+import { reigen, setzeTief } from './titel.js';
+import { schriftzug, tisch } from './szene.js';
 import { klang, rauschen } from './ton.js';
-import { folienbild, gastbild, istLegende } from './glanz.js';
-import { GLANZ, ZAUBER } from '../inhalt/glanz.ts';
+import { gastbild, istLegende } from './glanz.js';
 
-const bild = (p, name, glanz, legende) => { const c = folienbild(p, glanz, legende); c.setAttribute('role', 'img'); c.setAttribute('aria-label', name); return c; };
-const SELTEN = ['gewöhnlich', 'selten', 'sehr selten', 'legendär'];
-const gastfigur = (id, glanz) => bild(gastbild(id), GAESTE[id].name, glanz, istLegende(id));
+const SELTEN = ['gewöhnlich', 'selten', 'sehr selten', 'legendär'], GOLD = ['#a37636', '#d6ae58', '#f6e8a8'];
 export const glanzzeile = (glanz, was = 'gast') => glanz && h('p', { class: 'glanz ' + glanz }, `${GLANZ[glanz].name}: ${GLANZ[glanz][was]}`);
 /** Zauber und Glanz einer Karte in Worten */
 export const kartentext = (k) => [k.zauber && h('p', {}, `${ZAUBER[k.zauber].name}: ${ZAUBER[k.zauber].text}` + (k.zauber === 'brennend' && k.glut ? ` Noch ${k.glut}.` : '')), glanzzeile(k.glanz, 'karte')].filter(Boolean);
-const kartenfigur = (k) => bild(karte(k.rang, k.farbe, k.zauber), `${FARBNAME[k.farbe]} ${k.rang}`, k.glanz);
 export const fluchText = (l, g) => FLUECHE[g.fluch].text.replace('{x}', S.fluchZiel(l, g));
 const ritualText = (id, ziel) => RITUALE[id].text.replace(': {x}', ziel ? ': ' + FARBNAME[ziel] : '');
-function tafel(art, ...inhalt) { const t = $('tafel'); t.className = art; t.replaceChildren(...inhalt.filter(Boolean)); t.hidden = false; t.scrollTop = 0; }
-export const zu = () => { $('tafel').hidden = true; $('tafel').className = ''; $('tafel').replaceChildren(); };
-
 /** Beschreibung eines Gastes am Tisch; die Doppelgängerin verrät, wen sie gerade nachahmt */
 export const gasttext = (l, g) => GAESTE[g.id].text(g.bonus) + (g.id === 'doppelgaengerin' && vorbild(l) ? ` Jetzt: ${GAESTE[vorbild(l).id].name}.` : '');
 export const freiName = (id) => (id in GAESTE ? `Neuer Gast: ${GAESTE[id].name}` : `Neues Deck: ${DECKS[id].name}`);
+export const freiBild = (id) => (id in GAESTE ? gastbild(id) : deckbild(DECKS[id]));
+export const zu = () => tisch.leeren();
+export const tipp = (name, art, ...rest) => [h('b', {}, name), art && h('small', {}, art), ...rest.flat().map((x) => (typeof x === 'string' ? h('p', {}, x) : x))].filter(Boolean);
 
+/** Schild, auf Wunsch mit Knopf darüber */
+export const taste = (key, text, x, y, tun, { art = 'neben', aus = false, w = 100, s = 1, gedrueckt, tipp: t, preis, klasse, ...rest } = {}) => ({ key, sig: text + art + aus, bild: () => M.knopfbild(text, { art, aus, w, preis }), x, y, s, hub: 6, z: 30, knopf: { name: text, tun, aus, gedrueckt, tipp: t, klasse: [klasse, art].filter(Boolean).join(' ') }, ...rest });
+export const tafel = (key, x, y, w, titel, teile, ramp, rest) => ({ key, sig: titel + teile.map(([t]) => t).join(), bild: () => M.brett(w, titel, teile, ramp), x, y, ...rest });
+/** Mehrere Tasten nebeneinander, mittig um x; liste: [Schlüssel, Text, tun, Extras] */
+export function tastenreihe(liste, x, y, s, luecke = 10) { const w = liste.map(([, t]) => M.knopfbreite(t)), voll = w.reduce((n, a) => n + a * 3 * s + luecke, -luecke); let links = x - voll / 2; return liste.map(([key, t, tun, extra], i) => { const m = links + w[i] * 1.5 * s; links += w[i] * 3 * s + luecke; return taste(key, t, m, y, tun, { w: w[i], s, ...extra }); }); }
+const stimmung = (hitze = 2.1) => { b.hitzeZiel = hitze; b.dunkelZiel = 0.5; };
+const zaehler = () => { const n = {}; return (k) => (n[k] = (n[k] ?? 0) + 1) > 1 ? k + n[k] : k; };
+
+/* ---------- Neuer Run ---------- */
 /** Deck, Stufe und Seed wählen */
 export function startwahl(p, w, laufend, { beginnen, zurueck }) {
-  const deck = (id) => { const d = DECKS[id], frei = istFrei(p, id), best = p.deckGrad[id];
-    return h('button', { class: 'deck', disabled: !frei, 'aria-pressed': String(id === w.deck), onclick: () => { w.deck = id; klang(420, 0.05, 0.08, 'square'); neu(); } }, bild(deckbild(d), ''), h('b', {}, d.name), h('span', {}, frei ? d.text : `Gesperrt. ${FREISCHALTUNGEN[id].text}`), best && h('i', {}, `Geschafft bis ${GRADE[best - 1].name}`)); };
-  const stufe = (g, i) => h('button', { class: 'stufe', disabled: i >= p.grad, 'aria-pressed': String(i + 1 === w.grad), onclick: () => { w.grad = i + 1; klang(330 + i * 40, 0.05, 0.08, 'square'); neu(); } }, g.name);
-  const seed = h('input', { type: 'text', inputmode: 'numeric', maxlength: 10, placeholder: 'Zufall', value: w.saat, oninput: (e) => { w.saat = e.target.value = e.target.value.replace(/\D/g, ''); } });
-  const neu = () => { const o = $('tafel').scrollTop; startwahl(p, w, laufend, { beginnen, zurueck }); $('tafel').scrollTop = o; };
-  tafel('start', h('header', {}, h('h2', {}, 'Neuer Run'), h('button', { onclick: zurueck }, 'Zurück'), h('button', { class: 'haupt', onclick: beginnen }, 'Los geht’s')), laufend && h('p', { class: 'hinweis' }, `Dein laufender Run (Nacht ${laufend.nacht}) wird damit ersetzt.`),
-    h('div', { class: 'decks' }, Object.keys(DECKS).map(deck)), h('h3', {}, 'Schwierigkeit'), h('div', { class: 'reihe' }, GRADE.map(stufe)), h('ul', {}, GRADE.slice(0, w.grad).map((g) => h('li', {}, g.text))), p.grad < GRADE.length && h('p', { class: 'hinweis' }, `Gewinne auf ${GRADE[p.grad - 1].name}, um ${GRADE[p.grad].name} freizuschalten.`), h('label', { class: 'seed' }, 'Seed', seed));
+  const ids = Object.keys(DECKS), zug = schriftzug('NEUER RUN', 74, 0.8), neu = () => startwahl(p, w, laufend, { beginnen, zurueck }), erst = tisch.name !== 'start'; stimmung(); if (erst) reigen(() => tisch.name === 'start');
+  const decks = ids.map((id, i) => { const d = DECKS[id], frei = istFrei(p, id), an = id === w.deck, best = p.deckGrad[id], m = i - (ids.length - 1) / 2; return { key: 'deck-' + id, sig: String(frei), bild: () => (frei ? deckbild(d) : M.schloss(M.dunkel(deckbild(d), 0.35))), x: 800 + m * 186, y: 560 + m * m * 2 - (an ? 26 : 0), s: an ? 1.14 : 1, rz: an ? 0 : -m * 0.02, z: an ? 40 : 0, dicke: 11,
+    knopf: { name: d.name, klasse: 'deck', gedrueckt: an, aus: !frei, tipp: () => tipp(d.name, best && `Geschafft bis ${GRADE[best - 1].name}`, frei ? d.text : `Gesperrt. ${FREISCHALTUNGEN[id].text}`), tun: () => { w.deck = id; klang(196, 0.2, 0.14, 'triangle'); neu(); } } }; });
+  const stufen = tastenreihe(GRADE.map((g, i) => ['stufe-' + i, g.name, () => { w.grad = i + 1; klang(330 + i * 40, 0.08, 0.1, 'square'); neu(); }, { art: i + 1 === w.grad ? 'haupt' : 'neben', aus: i >= p.grad, gedrueckt: i + 1 === w.grad, klasse: 'stufe', tipp: () => tipp(g.name, null, i < p.grad ? GRADE.slice(0, i + 1).map((x) => x.text) : `Gewinne auf ${GRADE[i - 1].name}, um das freizuschalten.`) }]), 800, 812, 0.78);
+  const ix = ids.indexOf(w.deck), feld = h('input', { type: 'text', inputmode: 'numeric', maxlength: 10, placeholder: 'Zufall', value: w.saat, 'aria-label': 'Seed', oninput: (e) => { w.saat = e.target.value = e.target.value.replace(/\D/g, ''); } });
+  tisch.zeige('start', [...zug.teile, ...decks, tafel('decktext', 800, 722, 330, null, [[DECKS[w.deck].name + ': ' + DECKS[w.deck].text, M.HELL]]), ...stufen,
+    { key: 'seed', bild: () => M.leerbrett(108, 38, 'Seed'), x: 1380, y: 370, starr: true }, taste('los', 'Los geht’s', 1380, 235, () => { klang(98, 0.5, 0.2, 'sawtooth', 0, 45); beginnen(); }, { art: 'haupt', w: 100, s: 1.2 }), taste('zurueck', 'Zurück', 180, 235, zurueck, { w: 80 }),
+    laufend && tafel('warnung', 190, 370, 108, null, [[`Dein laufender Run (Nacht ${laufend.nacht}) wird ersetzt.`, M.ORANGE]])].filter(Boolean), { feuer: [...zug.feuer, { key: 'feuer-' + w.deck, x: 800 + (ix - 3.5) * 186, unten: 690, breite: 380, hoehe: 520, art: { spitz: 0.4, stark: 1.1 } }] });
+  tisch.huelle.append(h('label', { class: 'seed' }, feld));
 }
 
+/* ---------- Gegner wählen ---------- */
+let gezeigt = null, wechsel = 0;
+/** Wer angesehen wird, setzt sich an den Tisch */
+function vorfuehren(def, gleich) { clearTimeout(wechsel); if (gezeigt === def && b.gegner) return; wechsel = setTimeout(() => { if (tisch.name !== 'auswahl') return; gezeigt = def; setzeTief(def); }, gleich ? 0 : 220); }
 export function auswahl(l, { kaempfen, ueberspringen }) {
-  const tuer = (g, i) => {
-    const f = FIGUREN[g.figur], jetzt = i === l.tor, vorbei = i < l.tor, p = i < 2 && PFAENDER[l.pfaender[i]];
-    return h('article', { class: `tuer ${jetzt ? 'jetzt' : vorbei ? 'vorbei' : ''} ${i === 2 ? 'herr' : ''}` },
-      h('h3', {}, f.name), bild(brustbild(f), f.name), h('p', { class: 'leben' }, zahl(g.leben), h('small', {}, ' Leben')),
-      h('p', {}, `Beute: ${muenzen(S.preisgeld(l, i))}`), [g.fluch, g.zweit].filter(Boolean).map((f) => h('p', { class: 'fluch' }, h('b', {}, FLUECHE[f].name), fluchText(l, { ...g, fluch: f }))),
-      vorbei && h('p', { class: 'marke' }, 'Vorbei'),
-      jetzt && h('button', { class: 'haupt', onclick: kaempfen }, 'Hinsetzen'),
-      p && !vorbei && h('div', { class: 'pfand' }, h('b', {}, `Pfand: ${p.name}`), p.text, jetzt && h('button', { onclick: ueberspringen }, 'Überspringen')));
-  };
-  tafel('auswahl', h('h2', {}, l.nacht > S.NAECHTE ? `Nacht ${l.nacht}, endlos` : `Nacht ${l.nacht} von ${S.NAECHTE}`), h('p', {}, 'Wer überspringt, bekommt das Pfand, aber keine Beute und keinen Laden. Der Hausherr lässt sich nicht überspringen.'),
-    l.aktiv.length > 0 && h('p', { class: 'aktiv' }, 'Eingelöst wird noch: ', l.aktiv.map((p) => PFAENDER[p].name).join(', ')), h('div', { class: 'tueren' }, l.gegner.map(tuer)));
-  const reihe = $('tafel').querySelector('.tueren'); reihe.scrollLeft = (reihe.scrollWidth / 3) * l.tor;
+  stimmung(); gezeigt = null; const zug = schriftzug(l.nacht > S.NAECHTE ? `NACHT ${l.nacht}` : `NACHT ${l.nacht} VON ${S.NAECHTE}`, 74, 0.8), jetzt = l.tor, x = (i) => 800 + (i - 1) * 486;
+  const los = () => { tisch.sperre = true; klang(98, 0.5, 0.2, 'sawtooth', 0, 45); rauschen(0.5, 0.3, 900); tisch.schicke('tuer-' + jetzt, (d) => { funken(d.p.x, d.p.y, 110, 620, RAMPE.hoelle, 1); d.nach(800, 520, { s: 1.4, z: 260 }); d.v.ry = 14; }); kaempfen(); };
+  const teile = l.gegner.flatMap((g, i) => {
+    const f = FIGUREN[g.figur], p = i < 2 && PFAENDER[l.pfaender[i]], flueche = [g.fluch, g.zweit].filter(Boolean), vorbei = i < jetzt, da = i === jetzt, kurz = flueche.length + (p ? 1 : 0) > 1;
+    const texte = [...flueche.flatMap((x) => [[FLUECHE[x].name, M.ORANGE, true], !kurz && [fluchText(l, { ...g, fluch: x }), M.HELL]]), p && ['Pfand: ' + p.name, M.GRUEN, true], p && !flueche.length && [p.text, M.HELL]].filter(Boolean), daten = { name: f.name, def: f, leben: zahl(g.leben), beute: S.preisgeld(l, i), texte };
+    return [{ key: `tuer-${i}`, sig: `${l.nacht}${vorbei}${da}${texte.join()}`, bild: () => M.gegnerkarte(daten, { herr: i === 2, jetzt: da, vorbei }), x: x(i), y: da ? 600 : 622, z: da ? 30 : 0, rz: (1 - i) * 0.018, s: da ? 1.03 : 0.97, dicke: 7,
+      knopf: { name: `${f.name}, ${zahl(g.leben)} Leben, Beute ${muenzen(S.preisgeld(l, i))}` + (vorbei ? ', vorbei' : ''), klasse: 'tuer', erst: true, tun: da ? los : null, zeigt: () => !vorbei && vorfuehren(f), tipp: () => (kurz || vorbei || innerHeight < 500) && tipp(f.name, vorbei ? 'Vorbei' : null, flueche.map((x) => `${FLUECHE[x].name}: ${fluchText(l, { ...g, fluch: x })}`), p ? `Pfand ${p.name}: ${p.text}` : []) } },
+      ...(da ? tastenreihe([['sitz', 'Hinsetzen', los, { art: 'haupt' }], p && ['sprung', 'Überspringen', ueberspringen, { tipp: () => tipp(`Pfand: ${p.name}`, null, p.text, 'Dafür keine Beute und kein Laden.') }]].filter(Boolean), x(i), 862, p ? 0.84 : 1) : [])];
+  });
+  tisch.zeige('auswahl', [...zug.teile, ...teile, tafel('geld', 160, 270, 92, muenzen(l.muenzen), l.aktiv.length ? [['Eingelöst wird noch:', M.GRAU], ...l.aktiv.map((p) => [PFAENDER[p].name, M.GRUEN])] : [], M.GELB)], { feuer: [...zug.feuer, { key: 'feuer-' + jetzt, x: x(jetzt), unten: 830, breite: 740, hoehe: jetzt === 1 ? 560 : 660, art: { spitz: 0.2, stark: 1 } }] });
+  tisch.sperre = false; vorfuehren(FIGUREN[l.gegner[jetzt].figur], true);
 }
 
+/* ---------- Beute ---------- */
+const muenzbild = () => { const p = new Pix(16, 16); muenze(p, 8, 8, 6); return p.kontur(T); };
 export function beute(l, weiter) {
-  const b = l.beute, z = [['Sieg', b.sieg], [`Übrige Hände (${b.haende})`, b.haende], ['Zinsen (1 je 4 Münzen)', b.zinsen], ['Gäste', b.gaeste]].filter(([, n]) => n), summe = b.sieg + b.haende + b.zinsen + b.gaeste;
-  tafel('beute', h('h2', {}, 'Beute'), h('dl', {}, z.flatMap(([t, n], i) => [h('dt', { style: `--i:${i}` }, t), h('dd', { style: `--i:${i}` }, '+' + n)])), h('button', { class: 'haupt', onclick: weiter }, `${muenzen(summe)} einstreichen`));
-  z.forEach((_, i) => klang(330 * 1.19 ** i, 0.16, 0.12, 'triangle', 0.2 + i * 0.22));
+  const x = l.beute, z = [['Sieg', x.sieg], [x.haende === 1 ? '1 übrige Hand' : `${x.haende} übrige Hände`, x.haende], ['Zinsen, 1 je 4 Münzen', x.zinsen], ['Gäste', x.gaeste]].filter(([, n]) => n), summe = x.sieg + x.haende + x.zinsen + x.gaeste, zug = schriftzug('BEUTE'); stimmung(); let m = 0;
+  const reihen = z.flatMap(([t, n], i) => { const t0 = 420 + i * 330, y = 268 + i * 82; return [{ key: 'zeile-' + i, bild: () => M.brett(170, t, [], M.HELL), x: 640, y, von: { x: -300, y, ry: 0 }, verzug: t0, da: (d) => { d.stoss(2, 4); klang(330 * 1.19 ** i, 0.16, 0.12); } }, { key: 'plus-' + i, bild: () => textPix('+' + n, 30, GOLD, { kante: 2 }), x: 960, y, dicke: 0, s: 0.62, von: { x: 960, y, s: 0.05, ry: 0 }, verzug: t0 + 90 },
+    ...Array.from({ length: Math.min(n, 14) }, (_, k) => { const j = m++, turm = Math.floor(k / 7); return { key: 'm' + j, bild: muenzbild, x: 800 + (i - (z.length - 1) / 2) * 210 + turm * 56 - 28, y: 756 - (k % 7) * 20, z: (k % 7) * 3, s: 1.4, dicke: 3, starr: true, von: { x: 800 + (Math.random() - 0.5) * 500, y: -80, ry: 3 }, verzug: t0 + 150 + k * 45, da: (d) => { klang(1180 + k * 60, 0.09, 0.05, 'triangle'); funken(d.p.x, d.p.y, 3, 160, GOLD); }, ab: (d) => d.nach(160, 270, { s: 0.5, ry: 5 }) }; })]; });
+  tisch.zeige('beute', [...zug.teile, ...reihen, taste('nimm', `${muenzen(summe)} einstreichen`, 800, 842, () => { for (let i = 0; i < 5; i++) klang(880 + i * 160, 0.1, 0.07, 'triangle', i * 0.05); weiter(); }, { art: 'haupt', w: 130, s: 1.15, verzug: 500 })], { feuer: zug.feuer, vorlesen: z.map(([t, n]) => h('p', {}, `${t}: +${n}`)) });
 }
 
-function gastreihe(l, tun) {
-  const frei = S.plaetze(l) - l.gaeste.length;
-  return h('section', { class: 'gaeste' }, h('h3', {}, `Deine Gäste (${l.gaeste.length} von ${S.plaetze(l)}), sie wirken von links nach rechts`), h('div', { class: 'waren' },
-    l.gaeste.map((g, i) => { const d = GAESTE[g.id]; return h('article', { class: 'ware klein' }, gastfigur(g.id, g.glanz), h('b', {}, d.name), h('div', {}, h('p', {}, gasttext(l, g)), glanzzeile(g.glanz)),
-      h('div', { class: 'reihe' }, h('button', { 'aria-label': `${d.name} nach links`, disabled: i === 0, onclick: () => tun((x) => S.verschieben(x, i, -1)) }, '‹'), h('button', { onclick: () => tun((x) => S.verkaufen(x, i)) }, `Verkaufen: ${g.wert}`), h('button', { 'aria-label': `${d.name} nach rechts`, disabled: i === l.gaeste.length - 1, onclick: () => tun((x) => S.verschieben(x, i, 1)) }, '›'))); }),
-    frei > 0 && h('p', { class: 'frei' }, frei === 1 ? 'Ein Stuhl ist frei.' : `${frei} Stühle sind frei.`)));
+/* ---------- Beim Hausierer ---------- */
+/** Die eigenen Gäste oben links; ein Klick öffnet ihr Menü */
+function gastreihe(l, menue) {
+  const n = S.plaetze(l), schritt = Math.min(112, 540 / (n - 1)), s = Math.min(0.86, schritt / 124), nr = zaehler();
+  return [...l.gaeste.map((g, i) => ({ key: nr(`gast-${g.id}`), sig: g.glanz, bild: () => gastbild(g.id), folie: g.glanz, legende: istLegende(g.id), x: 72 + i * schritt, y: 92, s, hub: -8, von: { x: 800, y: 480, s: 1.5, ry: 0 }, da: (d) => { d.stoss(4, 9); funken(d.p.x, d.p.y, 10, 260, GOLD); },
+    knopf: { name: `${GAESTE[g.id].name}, verschieben oder verkaufen`, klasse: 'gast', tipp: () => tipp(GAESTE[g.id].name, `Verkaufswert ${g.wert}`, gasttext(l, g), glanzzeile(g.glanz)), tun: (d) => { d.platz = i; tisch.tippWeg(); menue(d); } } })),
+  ...Array.from({ length: Math.max(0, n - l.gaeste.length) }, (_, k) => ({ key: `stuhl-${l.gaeste.length + k}`, bild: () => gastbild(), x: 72 + (l.gaeste.length + k) * schritt, y: 92, s, dicke: 0, schatten: false, von: { y: -160, ry: 0 } }))];
 }
-/** Baut die Karte einer Ware; nimm(i) führt die Wahl aus */
-const warenkarte = (l, nimm, knopf) => (w, i) => {
-  const grund = S.kaufbar(l, w), kauf = h('button', { class: 'haupt', disabled: !!grund, onclick: () => { klang(520, 0.12, 0.12); nimm(i); } }, knopf(w)), hin = grund && w.art === 'gast' && h('small', { class: 'grund' }, grund);
-  if (w.art === 'karte') { const k = w.karte; return h('article', { class: 'ware spielkarte', style: `--i:${i}` }, kartenfigur(k), h('div', {}, k.zauber || k.glanz ? kartentext(k) : h('p', {}, 'Ohne Zauber')), kauf); }
-  if (w.art === 'gast') { const g = GAESTE[w.id]; return h('article', { class: 'ware' + (g.selten === 3 ? ' legende' : ''), style: `--i:${i}` }, gastfigur(w.id, w.glanz), h('b', {}, g.name), h('small', {}, 'Gast, ' + SELTEN[g.selten]), h('div', {}, h('p', {}, g.text(g.bonus ?? 0)), glanzzeile(w.glanz)), hin, kauf); }
-  if (w.art === 'seite') { const s = l.stufen[w.id], a = grundwert(w.id, s), n = grundwert(w.id, s + 1); return h('article', { class: 'ware', style: `--i:${i}` }, bild(seite(ARTEN.indexOf(w.id)), 'Buchseite'), h('b', {}, HAENDE[w.id].name), h('small', {}, `Buchseite, Stufe ${s} auf ${s + 1}`), h('p', {}, `${a.seelen} × ${a.fluch} wird ${n.seelen} × ${n.fluch}.`), kauf); }
-  const r = RITUALE[w.id]; return h('article', { class: 'ware', style: `--i:${i}` }, bild(ritual(r.tat), r.name), h('b', {}, r.name), h('small', {}, 'Ritual'), h('p', {}, ritualText(w.id)), grund && w.id === 'weihe' && h('small', { class: 'grund' }, grund), kauf);
-  };
-/** tun(fn) führt eine Änderung aus, speichert und zeichnet neu */
-export function laden(l, tun, verlassen) {
-  const d = l.laden, oben = $('tafel').className === 'laden' ? $('tafel').scrollTop : 0;
-  if (d.ritual) return ritualwahl(l, tun);
-  if (d.offen) return packwahl(l, tun);
-  const ware = warenkarte(l, (i) => tun((x) => S.kaufen(x, i)), (w) => (w.preis ? muenzen(w.preis) : 'Gratis'));
-  const e = d.erbstueck, mp = S.mischpreis(l);
-  tafel('laden', h('header', {}, h('h2', {}, 'Der Hausierer'), h('p', { class: 'geld' }, muenzen(l.muenzen)), h('button', { disabled: l.muenzen < mp, onclick: () => { klang(240, 0.1, 0.12, 'square'); tun(S.neuMischen); } }, mp ? `Neu mischen: ${mp}` : 'Neu mischen: gratis'), h('button', { class: 'haupt', onclick: verlassen }, 'Weiter')),
-    h('div', { class: 'waren' }, d.waren.map(ware), !d.waren.length && h('p', { class: 'frei' }, 'Ausverkauft. Misch neu oder geh weiter.'), d.paeckchen.map((id, i) => { const p = PAECKCHEN[id], preis = S.packpreis(l, id); return h('article', { class: 'ware pack' }, bild(paeckchen(id), p.name), h('b', {}, p.name), h('small', {}, 'Päckchen'), h('p', {}, p.text), h('button', { class: 'haupt', disabled: l.muenzen < preis, onclick: () => tun((x) => S.paeckchenOeffnen(x, i)) }, muenzen(preis))); }), e && h('article', { class: 'ware erbe' }, bild(erbstueck(e), ERBE[e].name), h('b', {}, ERBE[e].name), h('small', {}, 'Erbstück, gilt den ganzen Run'), h('p', {}, ERBE[e].text), h('button', { class: 'haupt', disabled: l.muenzen < S.erbpreis(l), onclick: () => { klang(392, 0.3, 0.14); tun(S.erbstueckKaufen); } }, muenzen(S.erbpreis(l))))), gastreihe(l, tun));
-  $('tafel').scrollTop = oben;
+/** Bild, Name und Text einer Ware */
+function ware(l, w) {
+  if (w.art === 'karte') { const k = w.karte, n = `${FARBNAME[k.farbe]} ${{ 11: 'Bube', 12: 'Dame', 13: 'König', 14: 'Ass' }[k.rang] ?? k.rang}`; return { bild: () => karte(k.rang, k.farbe, k.zauber), folie: k.glanz, name: n, art: 'Spielkarte', text: k.zauber || k.glanz ? kartentext(k) : ['Ohne Zauber.'], s: 0.86 }; }
+  if (w.art === 'gast') { const g = GAESTE[w.id]; return { bild: () => gastbild(w.id), folie: w.glanz, legende: g.selten === 3, name: g.name, art: 'Gast, ' + SELTEN[g.selten], text: [g.text(g.bonus ?? 0), glanzzeile(w.glanz)].filter(Boolean), ramp: g.selten === 3 ? M.GELB : M.ORANGE }; }
+  if (w.art === 'seite') { const s = l.stufen[w.id], a = grundwert(w.id, s), n = grundwert(w.id, s + 1); return { bild: () => seite(ARTEN.indexOf(w.id)), name: HAENDE[w.id].name, art: `Buchseite, Stufe ${s} auf ${s + 1}`, text: [`${a.seelen} × ${a.fluch} wird ${n.seelen} × ${n.fluch}.`] }; }
+  const r = RITUALE[w.id]; return { bild: () => ritual(r.tat), name: r.name, art: 'Ritual', text: [ritualText(w.id)] };
 }
-function packwahl(l, tun) {
-  const o = l.laden.offen, p = PAECKCHEN[o.id], frisch = !$('tafel').className.startsWith('paeckchen');
-  tafel('paeckchen' + (frisch ? ' frisch' : ''), h('header', {}, bild(paeckchen(o.id), p.name), h('h2', {}, p.name), h('p', { class: 'geld' }, `Noch ${o.nimmt} wählen`), h('button', { onclick: () => tun(S.paeckchenSchliessen) }, 'Rest liegen lassen')),
-    h('div', { class: 'waren' }, o.waren.map(warenkarte(l, (i) => tun((x) => S.paeckchenNehmen(x, i)), () => 'Nehmen'))), p.art === 'gast' && gastreihe(l, tun));
-  if (frisch) { rauschen(0.4, 0.2, 700); klang(90, 0.5, 0.2, 'sawtooth', 0, 180); o.waren.forEach((_, i) => klang(330 * 1.12 ** i, 0.18, 0.13, 'triangle', 0.55 + i * 0.14)); }
+/** Eine Ware auf dem Tisch: Bild zum Ansehen, Schild darunter zum Kaufen */
+function auslage(liste, { y = 580, s = 1.42, von, text } = {}) {
+  const schritt = Math.min(text ? 440 : 300, 1500 / liste.length), breite = Math.round(schritt / 3) - 12, klein = liste.some((w) => M.zuBreit(w.name, breite));
+  return liste.flatMap((w, i) => {
+    const x = 800 + (i - (liste.length - 1) / 2) * schritt, m = i - (liste.length - 1) / 2, info = () => tipp(w.name, w.art, w.text, w.grund ? h('p', { class: 'grund' }, w.grund) : []), gross = s * (w.s ?? 1), start = von?.(i) ?? {}, zeile = text && w.text.map((t) => t.textContent ?? t).join(' ');
+    const schild = () => M.warenschild(w.name, w.knopf, { breite, klein, ramp: w.ramp, aus: !!w.grund, preis: w.preis, text: zeile });
+    const bild = { key: w.key, bild: w.bild, folie: w.folie, legende: w.legende, x, y, s: gross, rz: -m * 0.02, dicke: 6, ...start, knopf: { name: `${w.name}, ${w.art}`, klasse: 'ansehen', tipp: info } }, probe = schild();
+    return [bild, { key: 'kauf-' + w.key, sig: [w.name, w.knopf, w.grund, schritt, klein].join(), bild: schild, x, y: y + (w.bild().h * 3 * gross) / 2 + 18 + hoehe(probe) / 2, z: 24, hub: 4, dicke: 3, verzug: start.verzug && start.verzug + 120, knopf: { name: w.knopf + ': ' + w.name, klasse: w.klasse ?? 'kauf', aus: !!w.grund, tipp: () => (w.grund ? info() : null), tun: () => { klang(520, 0.12, 0.12); w.tun(); } } }];
+  });
 }
+const zumStuhl = (l) => (d) => d.nach(72 + l.gaeste.length * 112, 92, { s: 0.86, z: 200 }), verglueht = (d) => { funken(d.p.x, d.p.y, 40, 420, RAMPE.hoelle, 1); d.nach(800, 420, { s: 0.2, ry: 6 }); };
+
+/** tun(fn, pause) führt eine Änderung aus, speichert und zeichnet neu; menue(ding) öffnet das Menü eines Gastes */
+export function laden(l, tun, verlassen, menue) {
+  const d = l.laden; stimmung(1.3); b.dunkelZiel = 0.35; if (d.ritual) return ritualwahl(l, tun); if (d.offen) return packwahl(l, tun, menue);
+  const nr = zaehler(), mp = S.mischpreis(l), e = d.erbstueck, arm = (p) => (l.muenzen < p ? 'Zu wenig Münzen' : null), liste = [
+    ...d.waren.map((w, i) => { const x = ware(l, w), key = nr(`w-${w.art}-${w.id}`); return { ...x, key, knopf: w.preis ? String(w.preis) : 'Gratis', preis: !!w.preis, grund: S.kaufbar(l, w), tun: () => { if (w.art !== 'ritual' || w.id === 'weihe') tisch.schicke(key, w.art === 'gast' ? zumStuhl(l) : verglueht); tun((y) => S.kaufen(y, i)); } }; }),
+    ...d.paeckchen.map((id, i) => { const p = PAECKCHEN[id], preis = S.packpreis(l, id); return { key: 'pack-' + id, bild: () => paeckchen(id), name: p.name, art: 'Päckchen', text: [p.text], ramp: M.GRUEN, knopf: String(preis), preis: true, klasse: 'pack', grund: arm(preis), tun: () => tun((x) => S.paeckchenOeffnen(x, i)) }; }),
+    ...(e ? [{ key: 'erbe-' + e, bild: () => erbstueck(e), name: ERBE[e].name, art: 'Erbstück, gilt den ganzen Run', text: [ERBE[e].text], ramp: M.GELB, knopf: String(S.erbpreis(l)), preis: true, klasse: 'erbe', grund: arm(S.erbpreis(l)), tun: () => { klang(392, 0.3, 0.14); tisch.schicke('erbe-' + e, (d) => { funken(d.p.x, d.p.y, 50, 460, GOLD, 1); d.nach(800, 300, { s: 0.3, ry: 8 }); }); tun(S.erbstueckKaufen); } }] : [])];
+  tisch.zeige('laden', [...gastreihe(l, menue), tafel('geld', 160, 270, 92, muenzen(l.muenzen), [], M.GELB, { z: 20 }), tafel('kopf', 808, 58, 110, 'Der Hausierer', [], M.ROT, { von: { y: -160, ry: 0 } }),
+    taste('mischen', mp ? `Neu mischen: ${mp}` : 'Neu mischen: gratis', 1390, 215, () => { klang(240, 0.1, 0.12, 'square'); rauschen(0.2, 0.15, 2200); tun(S.neuMischen); }, { w: 110, s: 0.9, aus: l.muenzen < mp, tipp: l.muenzen < mp ? () => tipp('Zu wenig Münzen') : null }), taste('weiter', 'Weiter', 1390, 300, verlassen, { art: 'haupt', w: 100 }), ...auslage(liste)]);
+}
+function packwahl(l, tun, menue) {
+  const o = l.laden.offen, p = PAECKCHEN[o.id], frisch = tisch.name !== 'paeckchen', nr = zaehler();
+  const liste = o.waren.map((w, i) => { const x = ware(l, w), key = nr(`p-${w.art}-${w.id}` + (w.karte ? `-${w.karte.rang}${w.karte.farbe}` : '')); return { ...x, key, knopf: 'Nehmen', klasse: 'nehmen', grund: S.kaufbar(l, w), tun: () => { if (w.art !== 'ritual' || w.id === 'weihe') tisch.schicke(key, w.art === 'gast' ? zumStuhl(l) : verglueht); tun((y) => S.paeckchenNehmen(y, i)); } }; });
+  tisch.zeige('paeckchen', [...(p.art === 'gast' ? gastreihe(l, menue) : []), { key: 'pack-' + o.id, bild: () => paeckchen(o.id), x: 1400, y: 250, s: 1.25, dicke: 6 }, tafel('wahl', 24 + Math.max(100, M.knopfbreite(p.name)) * 1.5, 270, Math.max(100, M.knopfbreite(p.name)), p.name, [[`Noch ${o.nimmt} wählen`, M.GRUEN]], M.GRUEN), taste('rest', 'Rest liegen lassen', 1390, 400, () => tun(S.paeckchenSchliessen), { s: 0.78 }),
+    ...auslage(liste, { y: liste.length <= 3 ? 470 : 560, s: 1.5, text: liste.length <= 3, von: (i) => (frisch ? { von: { x: 1400, y: 250, s: 0.2, ry: 5, rz: 1 }, verzug: 620 + i * 140 } : {}) })]);
+  if (frisch) { const d = tisch.teile.get('pack-' + o.id).d; rauschen(0.4, 0.2, 700); klang(90, 0.5, 0.2, 'sawtooth', 0, 180); for (let i = 0; i < 4; i++) setTimeout(() => { d.v.rz += (i % 2 ? -1 : 1) * 16; d.v.s += 2; }, i * 120); setTimeout(() => { if (tisch.name !== 'paeckchen') return; einschlag(0.35); funken(d.p.x, d.p.y, 90, 640, [...GOLD, '#8ae8c0'], 1); }, 560); o.waren.forEach((_, i) => klang(330 * 1.12 ** i, 0.18, 0.13, 'triangle', 0.62 + i * 0.14)); }
+}
+let auswahlen = new Set(), welches = null;
 function ritualwahl(l, tun) {
-  const r = l.laden.ritual, def = RITUALE[r.id], an = new Set(), los = h('button', { class: 'haupt', onclick: () => { klang(110, 0.6, 0.2, 'sawtooth', 0, 55); tun((x) => S.ritualVollziehen(x, [...an])); } }, 'Ohne Wirkung schließen');
-  const karten = r.karten.map((k) => { const b = h('button', { class: 'wahlkarte', 'aria-pressed': 'false', onclick: () => { if (an.has(k.id)) an.delete(k.id); else if (an.size < def.max) an.add(k.id); b.setAttribute('aria-pressed', an.has(k.id)); los.textContent = an.size ? `${def.name} vollziehen` : 'Ohne Wirkung schließen'; klang(420, 0.05, 0.08, 'square'); } }, kartenfigur(k)); return b; });
-  tafel('ritual', h('h2', {}, def.name), h('p', {}, ritualText(r.id, r.ziel)), h('div', { class: 'reihe karten' }, karten), los);
+  const r = l.laden.ritual, def = RITUALE[r.id]; if (welches !== r) { welches = r; auswahlen = new Set(); } const an = auswahlen, neu = () => ritualwahl(l, tun), x = (i) => 800 + (i - (r.karten.length - 1) / 2) * 214, y = (i) => 610 + Math.abs(i - (r.karten.length - 1) / 2) ** 2 * 5; b.hitzeZiel = 1.3 + an.size * 0.7; b.dunkelZiel = 0.6;
+  const vollziehen = () => {
+    const ids = [...an]; tisch.sperre = true; klang(110, 0.6, 0.2, 'sawtooth', 0, 55); if (ids.length) { b.hitzeZiel = 4.2; einschlag(0.5); fx.form('ring', 240, 170, 9, 460, 200, 0.7, RAMPE.hoelle); }
+    tun((s) => { S.ritualVollziehen(s, ids); for (const id of ids) { const { d } = tisch.teile.get('k-' + id), k = s.deck.find((q) => q.id === id); funken(d.p.x, d.p.y, 60, 520, RAMPE.hoelle, 1); if (k) { d.v.ry += 22; d.stoss(5, 6); setTimeout(() => { d.bild(karte(k.rang, k.farbe, k.zauber)); d.folie(k.glanz); klang(523, 0.4, 0.12, 'triangle'); }, 180); } else d.nach(d.p.x + 800, 380, { s: 0.1, rz: 2 }); } }, ids.length ? 1100 : 0);
+  };
+  tisch.zeige('ritual', [{ key: `w-ritual-${r.id}`, bild: () => ritual(def.tat), x: 1400, y: 250, s: 1.25 }, tafel('spruch', 200, 270, 122, def.name, [[ritualText(r.id, r.ziel), M.HELL]], M.ORANGE),
+    ...r.karten.map((k, i) => ({ key: 'k-' + k.id, bild: () => karte(k.rang, k.farbe, k.zauber), folie: k.glanz, x: x(i), y: y(i) - (an.has(k.id) ? 46 : 0), s: an.has(k.id) ? 1.36 : 1.24, rz: -(i - 2.5) * 0.03, z: an.has(k.id) ? 60 : 0, knopf: { name: `${FARBNAME[k.farbe]} ${k.rang}`, klasse: 'wahlkarte', gedrueckt: an.has(k.id), tipp: () => kartentext(k), tun: () => { if (an.has(k.id)) an.delete(k.id); else if (an.size < def.max) an.add(k.id); klang(an.has(k.id) ? 420 : 310, 0.07, 0.1, 'square'); neu(); } } })),
+    taste('los', an.size ? `${def.name} vollziehen` : 'Ohne Wirkung schließen', 800, 846, vollziehen, { art: an.size ? 'haupt' : 'neben', w: 150, s: 1.1 })], { feuer: r.karten.flatMap((k, i) => (an.has(k.id) ? [{ key: 'glut-' + k.id, x: x(i), unten: y(i) + 90, breite: 260, hoehe: 360, art: { spitz: 0.4, ab: 1 } }] : [])) });
 }
 
+/* ---------- Ende ---------- */
+/** neues: [{ id, text }] frisch Freigeschaltetes */
 export function ende(l, neues, { neu, endlos, titelseite }) {
-  const sieg = l.phase === 'gewonnen', g = l.gegner[l.tor], lieb = S.meistgespielt(l);
-  tafel('ende ' + (sieg ? 'sieg' : ''), h('h2', {}, sieg ? 'Das Haus gehört dir' : `${FIGUREN[g.figur].name} hat gewonnen`), h('p', {}, sieg ? 'Du hast alle acht Nächte überstanden.' : `Es fehlten ${zahl(l.kampf.leben)} von ${zahl(l.kampf.max)} Leben.`),
-    h('dl', {}, h('dt', {}, 'Erreicht'), h('dd', {}, `Nacht ${l.nacht}`), h('dt', {}, 'Deck und Stufe'), h('dd', {}, `${DECKS[l.deckart].name}, ${GRADE[l.grad - 1].name}`), h('dt', {}, 'Bester Treffer'), h('dd', {}, zahl(l.besterTreffer)), h('dt', {}, 'Lieblingshand'), h('dd', {}, `${HAENDE[lieb].name}, ${l.gespielt[lieb]}-mal`), h('dt', {}, 'Übersprungen'), h('dd', {}, String(l.uebersprungen)), h('dt', {}, 'Seed'), h('dd', {}, String(l.saat))), neues.length > 0 && h('ul', { class: 'neues' }, neues.map((t) => h('li', {}, t))),
-    h('div', { class: 'reihe' }, sieg && h('button', { class: 'haupt', onclick: endlos }, 'Endlos weiterspielen'), h('button', { class: sieg ? '' : 'haupt', onclick: neu }, 'Neuer Run'), h('button', { onclick: titelseite }, 'Zum Titel')));
-}
-
-/* Dialoge */
-export function dialog(name, ...inhalt) { const d = $('dialog'); d.className = ''; d.replaceChildren(h('form', { method: 'dialog' }, h('h2', { id: 'dtitel' }, name), ...inhalt.filter(Boolean), h('button', { class: 'haupt' }, 'Schließen'))); if (!d.open) d.showModal(); d.scrollTop = 0; }
-export function buch(l) {
-  const imStapel = l.kampf && l.phase === 'kampf' ? new Set([...l.kampf.stapel, ...l.kampf.hand.filter((k) => l.kampf.verdeckt.includes(k.id))].map((k) => k.id)) : null, R = { 11: 'B', 12: 'D', 13: 'K', 14: 'A' };
-  dialog('Hände und Deck', h('table', {}, h('thead', {}, h('tr', {}, ['Hand', 'Stufe', 'Seelen × Fluch', 'Gespielt'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, [...ARTEN].reverse().filter((a) => a !== 'fuenfling' || l.gespielt[a]).map((a) => { const g = grundwert(a, l.stufen[a]); return h('tr', {}, h('td', {}, HAENDE[a].name), h('td', {}, String(l.stufen[a])), h('td', {}, `${g.seelen} × ${g.fluch}`), h('td', {}, String(l.gespielt[a]))); }))),
-    h('h3', {}, imStapel ? `Noch im Stapel: ${imStapel.size} von ${l.deck.length}` : `Dein Deck: ${l.deck.length} Karten`), FARBEN.map((f) => h('p', { class: 'deckreihe ' + f }, h('b', {}, FARBNAME[f]), l.deck.filter((k) => k.farbe === f).sort((a, b) => b.rang - a.rang).map((k) => h('span', { class: (imStapel && !imStapel.has(k.id) ? 'weg ' : '') + (k.zauber ?? '') + (k.glanz ? ' glanz ' + k.glanz : '') }, R[k.rang] ?? String(k.rang))))),
-    l.erbe.length > 0 && h('div', {}, h('h3', {}, 'Erbstücke'), l.erbe.map((e) => h('p', {}, h('b', {}, ERBE[e].name + ': '), ERBE[e].text))));
-}
-export function sammlung(p) {
-  const ids = Object.keys(GAESTE), offen = ids.filter((id) => p.gesehen.includes(id)).length;
-  const gast = (id) => { const g = GAESTE[id], frei = istFrei(p, id), da = p.gesehen.includes(id); return h('article', { class: 'ware klein' + (da ? '' : ' dunkel') + (g.selten === 3 ? ' legende' : '') }, bild(gastbild(id), da ? g.name : 'Unbekannter Gast', null, da && istLegende(id)), h('b', {}, da ? g.name : frei ? 'Unbekannt' : 'Gesperrt'), h('p', {}, da ? g.text(g.bonus ?? 0) : frei ? 'Noch nicht getroffen.' : FREISCHALTUNGEN[id].text)); };
-  dialog('Sammlung', h('p', {}, `${p.runs} Runs, ${p.siege === 1 ? '1 Sieg' : p.siege + ' Siege'}. Weiteste Nacht: ${p.besteNacht || 'noch keine'}. Bester Treffer: ${zahl(p.besterTreffer)}.`), h('h3', {}, `Gäste: ${offen} von ${ids.length} getroffen`), SELTEN.flatMap((s, i) => [h('h3', {}, s[0].toUpperCase() + s.slice(1)), h('div', { class: 'waren' }, ids.filter((id) => GAESTE[id].selten === i).map(gast))]), h('h3', {}, 'Glanz'), h('div', { class: 'waren' }, Object.keys(GLANZ).map((g) => h('article', { class: 'ware klein' }, bild(gastbild('hexenkessel'), GLANZ[g].name, g), h('b', {}, GLANZ[g].name), h('div', {}, h('p', {}, 'Gast: ' + GLANZ[g].gast), GLANZ[g].karte && h('p', {}, 'Karte: ' + GLANZ[g].karte)))), ), h('h3', {}, 'Kartenzauber'), h('div', { class: 'waren' }, Object.keys(ZAUBER).map((z) => h('article', { class: 'ware klein' }, bild(karte(9, 'auge', z), ZAUBER[z].name), h('b', {}, ZAUBER[z].name), h('p', {}, ZAUBER[z].text)))));
-  $('dialog').className = 'breit';
-}
-export function regeln() {
-  dialog('So geht’s', h('ol', {}, ['Dir gegenüber sitzt jemand. Bring seine Lebenskraft auf 0, bevor dir die Hände ausgehen.', 'Wähle 1 bis 5 Karten und spiel sie aus. Je besser die Pokerhand, desto mehr Seelen und Fluch. Schaden ist Seelen mal Fluch.', 'Schlechte Karten kannst du abwerfen und bekommst neue.', 'Gäste an deiner Seite verstärken jede Hand. Sie wirken von links nach rechts, ihre Reihenfolge macht also einen Unterschied. Tipp sie an, um sie zu verschieben.', 'Jede Nacht hat drei Gegner. Die ersten zwei darfst du gegen ein Pfand überspringen. Der dritte ist ein Hausherr und legt einen Fluch auf dich.', 'Mit der Beute kaufst du beim Hausierer ein. Päckchen zeigen dir mehrere Dinge, von denen du dir etwas aussuchst. Wer Münzen aufhebt, bekommt Zinsen.', 'Manche Gäste und Karten tragen einen Glanz, der sie zusätzlich verstärkt. Was jeder bewirkt, steht in der Sammlung.', 'Wer Aufgaben erfüllt, schaltet neue Gäste und Decks frei. Ein Sieg öffnet die nächste Schwierigkeit.'].map((t) => h('li', {}, t))));
+  const sieg = l.phase === 'gewonnen', g = l.gegner[l.tor], lieb = S.meistgespielt(l), zug = schriftzug(sieg ? 'GEWONNEN' : 'VERLOREN', 74, 0.8); stimmung(sieg ? 3.2 : 2.1);
+  const paare = [['Erreicht', `Nacht ${l.nacht}`], ['Deck', DECKS[l.deckart].name], ['Stufe', GRADE[l.grad - 1].name], ['Bester Treffer', zahl(l.besterTreffer)], ['Lieblingshand', HAENDE[lieb].name], ['Übersprungen', String(l.uebersprungen)], ['Seed', String(l.saat)]], titel = sieg ? 'Das Haus gehört dir' : `${FIGUREN[g.figur].name} hat gewonnen`, unter = sieg ? 'Du hast alle acht Nächte überstanden.' : `Es fehlten ${zahl(l.kampf.leben)} von ${zahl(l.kampf.max)} Leben.`;
+  const n = neues.length, spalten = Math.min(3, n), frei = neues.slice(0, 6).map(({ id, text }, i) => ({ key: 'neu-' + i, bild: () => (id ? freiBild(id) : M.kerze(true)), legende: id && istLegende(id), x: 1310 + ((i % 3) - (spalten - 1) / 2) * 170, y: 370 + Math.floor(i / 3) * 215 + (n > 3 ? 0 : 60), s: 1.12, verzug: 900 + i * 260, da: (d) => { d.stoss(5, 10); klang(523 * 1.12 ** i, 0.3, 0.12); funken(d.p.x, d.p.y, 26, 380, GOLD, 1); }, knopf: { name: text, klasse: 'neu', tipp: () => (id in GAESTE ? tipp(GAESTE[id].name, 'Neuer Gast', GAESTE[id].text(GAESTE[id].bonus ?? 0)) : id ? tipp(DECKS[id].name, 'Neues Deck', DECKS[id].text) : tipp(text)) } }));
+  if (sieg) setzeGegner(null); else { const s = setzeTief(FIGUREN[g.figur]), lache = () => { if (b.gegner === s && tisch.name.startsWith('ende')) { s.lachen(); setTimeout(lache, 5200); } }; setTimeout(lache, 1500); }
+  if (sieg) { const f = () => { if (tisch.name !== 'ende sieg') return; funken((Math.random() - 0.5) * 1100, 120 + Math.random() * 260, 40, 520, GOLD); setTimeout(f, 700); }; setTimeout(f, 700); }
+  tisch.zeige(sieg ? 'ende sieg' : 'ende', [...zug.teile, { key: 'stein', bild: () => M.grabstein(titel, unter, paare, sieg), x: 350, y: 500, s: 1.06, dicke: 10, starr: true, da: (d) => { d.stoss(2, 3); einschlag(0.35); klang(55, 0.6, 0.3, 'sine', 0, 30); } }, n > 0 && tafel('neukopf', 1310, 222, 120, n === 1 ? 'Freigeschaltet' : `${n} freigeschaltet`, [], M.GRUEN), ...frei,
+    sieg && taste('endlos', 'Endlos weiter', 862, 640, endlos, { art: 'haupt', w: 126, s: 0.95 }), taste('nochmal', 'Neuer Run', 862, sieg ? 720 : 690, neu, { art: sieg ? 'neben' : 'haupt', w: 126, s: 0.95 }), taste('heim', 'Zum Titel', 862, sieg ? 800 : 780, titelseite, { w: 126, s: 0.95 })].filter(Boolean), { feuer: zug.feuer, vorlesen: [h('h2', {}, titel), h('p', {}, unter), ...paare.map(([a, c]) => h('p', {}, `${a}: ${c}`))] });
 }

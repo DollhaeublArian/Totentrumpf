@@ -13,11 +13,14 @@ import { gastbild, istLegende } from './glanz.js';
 import { RAMPE } from './effekte.js';
 import { titelAn, titelAus, verbrenne } from './titel.js';
 import { textPix } from '../bild/pixel.js';
-import { STIMMUNG, Ding, W, H, ausschwaermen, b, brand, einschlag, entferne, fx, funken, hintergrund, neuesBild, sanft, setzeGegner, starten, treffer, vorschaubild } from './buehne.js';
+import { Ding, W, H, ausschwaermen, b, brand, einschlag, entferne, fx, funken, neuesBild, sanft, setzeGegner, starten, treffer } from './buehne.js';
 import { EINST, sichern } from './einstellungen.js';
 import { audio, klang, rauschen, tonstufe } from './ton.js';
 import { $, h, zahl, muenzen } from './dom.js';
 import * as T from './tafeln.js';
+import * as D from './dialoge.js';
+import { tisch } from './szene.js';
+import { knopfbild, meldungsbild, rahmenbild } from '../bild/menue.js';
 
 const HEISS = ['#ff5a20', '#ffd050', '#ffffff'], SEELEN = ['#4f8a7a', '#a8e8c8', '#f4fff0'], FLUCH = ['#a01828', '#f0503a', '#ffc070'], HELL = ['#a89880', '#e0d4b4', '#fffbe8'], SUMME = ['#d83a2a', '#ffb050', '#fffbe0'], GOLD = ['#a37636', '#d6ae58', '#f6e8a8'];
 const SPEICHER = 'totentrumpf.lauf', HAENDLER = { name: 'Der Hausierer', art: 'haendler' };
@@ -31,8 +34,8 @@ let profil = neuesProfil(), neues = []; try { Object.assign(profil, JSON.parse(l
 const profilSichern = () => { try { localStorage.setItem(PROFIL, JSON.stringify(profil)); } catch { /* gilt nur bis zum Neuladen */ } };
 /** Prüft Freischaltungen und meldet neue */
 function fortschritt() {
-  const { ids, grad } = abgleichen(profil, l), texte = ids.map(T.freiName); if (grad) texte.push(`Neue Stufe: ${GRADE[profil.grad - 1].name}`);
-  profilSichern(); neues.push(...texte); texte.forEach(melden);
+  const { ids, grad } = abgleichen(profil, l), frisch = ids.map((id) => ({ id, text: T.freiName(id) })); if (grad) frisch.push({ text: `Neue Stufe: ${GRADE[profil.grad - 1].name}` });
+  profilSichern(); neues.push(...frisch); if (!['verloren', 'gewonnen'].includes(l.phase)) frisch.forEach((x) => melden(x.text, x.id && T.freiBild(x.id)));
 }
 const warte = (ms) => new Promise((r) => setTimeout(r, ms / EINST.tempo));
 const figur = () => FIGUREN[l.gegner[l.tor].figur];
@@ -86,16 +89,20 @@ function sagen(text, ms = 2600) { $('rede').textContent = text; $('rede').hidden
 /* ---------- Phasen ---------- */
 function zeigen() {
   fortschritt(); speichern(); wahl = []; $('gastmenue').hidden = true; $('tipp').hidden = true; $('buch').hidden = $('oeffnen').hidden = false;
-  if (l.phase === 'kampf') { b.hitzeZiel = 0.6; return kampfBeginn(); }
-  sichtbar(false); for (const d of karten.values()) entferne(d); karten.clear(); gaesteSetzen(); b.hitzeZiel = 0.6; laeuft = false;
-  if (l.phase === 'auswahl') { setzeGegner(null); T.auswahl(l, { kaempfen: () => { S.kaempfen(l); zeigen(); }, ueberspringen: () => { const p = S.ueberspringen(l); klang(294, 0.3, 0.14); klang(440, 0.4, 0.12, 'triangle', 0.1); zeigen(); melden(`${PFAENDER[p].name} erhalten`); } }); }
+  if (l.phase === 'kampf') { b.hitzeZiel = 0.6; b.dunkelZiel = 0; return kampfBeginn(); }
+  sichtbar(false); for (const d of karten.values()) entferne(d); karten.clear(); gaesteSetzen(); laeuft = false;
+  if (l.phase === 'auswahl') { T.auswahl(l, { kaempfen: () => { S.kaempfen(l); zeigen(); }, ueberspringen: () => { const p = S.ueberspringen(l); klang(294, 0.3, 0.14); klang(440, 0.4, 0.12, 'triangle', 0.1); zeigen(); melden(`${PFAENDER[p].name} erhalten`); } }); }
   else if (l.phase === 'beute') { setzeGegner(null); T.beute(l, () => { S.einstreichen(l); zeigen(); }); }
-  else if (l.phase === 'laden') { if (b.gegner?.def !== HAENDLER) setzeGegner(HAENDLER); T.laden(l, (f) => { f(l); speichern(); zeigen(); }, () => { S.ladenVerlassen(l); zeigen(); }); }
-  else { if (l.phase === 'gewonnen') setzeGegner(null); T.ende(l, neues, { neu, endlos: () => { S.weiterEndlos(l); zeigen(); }, titelseite }); }
+  else if (l.phase === 'laden') { if (b.gegner?.def !== HAENDLER) setzeGegner(HAENDLER); const mein = l; T.laden(l, (f, pause) => { f(l); speichern(); if (!pause) return zeigen(); setTimeout(() => { if (l !== mein) return; tisch.sperre = false; zeigen(); }, pause); }, () => { S.ladenVerlassen(l); zeigen(); }, gastmenue); }
+  else { T.ende(l, neues, { neu, endlos: () => { S.weiterEndlos(l); zeigen(); }, titelseite }); }
 }
 const meldungen = [];
-function melden(t) { meldungen.push(t); if (meldungen.length === 1) naechsteMeldung(); }
-function naechsteMeldung() { const m = $('meldung'); m.hidden = !meldungen.length; if (m.hidden) return; m.textContent = meldungen[0]; klang(523, 0.12, 0.1, 'triangle'); klang(784, 0.25, 0.1, 'triangle', 0.1); setTimeout(() => { meldungen.shift(); naechsteMeldung(); }, 2200); }
+function melden(t, bild) { meldungen.push({ t, bild }); if (meldungen.length === 1) naechsteMeldung(); }
+/** Ein Schild schwingt von links herein und geht wieder */
+function naechsteMeldung() {
+  const m = meldungen[0]; $('meldung').textContent = m?.t ?? ''; if (!m) return; const p = meldungsbild(m.t, m.bild), d = new Ding(p, { dicke: 5 }), x = 76 + p.w * 1.05; d.nach(-500, 392, { z: 80, rz: -0.3, s: 0.7 }).sofort(); d.nach(x, 392, { rz: 0 });
+  klang(523, 0.12, 0.1, 'triangle'); klang(784, 0.25, 0.1, 'triangle', 0.1); setTimeout(() => d.nach(-600, 392, { rz: 0.2 }), 2100); setTimeout(() => { entferne(d); meldungen.shift(); naechsteMeldung(); }, 2500);
+}
 async function kampfBeginn() {
   T.zu(); laeuft = true; const mein = l; lebenJetzt = l.kampf.leben; sichtbar(true); neuesBild(dLeben, lebenBild()); dLeben.stoss(4); gaesteSetzen(true); fluchZeigen(); knoepfe(); name('');
   const g = setzeGegner(figur()); const anteil = l.kampf.leben / l.kampf.max; g.stufe = anteil > 0.66 ? 0 : anteil > 0.33 ? 1 : 2; if (g.stufe) g.bauen();
@@ -172,22 +179,20 @@ function umschalten(id) {
 }
 const tipptext = (g) => [h('b', {}, GAESTE[g.id].name), h('span', {}, T.gasttext(l, g)), T.glanzzeile(g.glanz)].filter(Boolean);
 function zeiger(e) {
-  if (!$('tafel').hidden) { if (unter) loslassen(); return; } const t = treffer(e, (d) => d.karte || d.platz !== undefined), d = t?.object.userData.ding ?? null; if (unter && unter !== d) loslassen();
+  if (l.phase !== 'kampf') { if (unter) loslassen(); return; } const t = treffer(e, (d) => d.karte || d.platz !== undefined), d = t?.object.userData.ding ?? null; if (unter && unter !== d) loslassen();
   if (d && !laeuft) { d.z.ry = (t.uv.x - 0.5) * 0.75; d.z.rx = -(t.uv.y - 0.5) * 0.6; d.z.s = d.b * 1.1; if (d !== unter) klang(700, 0.025, 0.03, 'square'); }
   unter = d; const g = d && l.gaeste[d.platz]; $('welt').style.cursor = d?.karte || g ? 'pointer' : 'default'; const k = d?.karte && !l.kampf?.verdeckt.includes(d.karte) && l.kampf?.hand.find((x) => x.id === d.karte), zeile = k ? T.kartentext(k) : [], an = (!!g || zeile.length > 0) && $('gastmenue').hidden; $('tipp').hidden = !an; $('tipp').classList.toggle('unten', !g); if (an) { $('tipp').replaceChildren(...(g ? tipptext(g) : zeile)); $('tipp').style.left = links(d); }
 }
 const links = (d) => Math.max(13, ((d.p.x + W / 2) / W) * 100) + '%';
 function loslassen() { if (!laeuft) { unter.z.rx = unter.z.ry = 0; unter.z.s = unter.b; } unter = null; }
 function gastmenue(d) {
-  const i = d.platz, g = l.gaeste[i], m = $('gastmenue'), tun = (f) => () => { f(); speichern(); m.hidden = true; gaesteSetzen(true); knoepfe(); }; if (!g || laeuft) return; $('tipp').hidden = true;
-  m.replaceChildren(...tipptext(g), h('div', { class: 'reihe' }, h('button', { disabled: i === 0, onclick: tun(() => S.verschieben(l, i, -1)) }, '‹ Links'), h('button', { onclick: tun(() => S.verkaufen(l, i)) }, `Verkaufen: ${g.wert}`), h('button', { disabled: i === l.gaeste.length - 1, onclick: tun(() => S.verschieben(l, i, 1)) }, 'Rechts ›')), h('button', { onclick: () => (m.hidden = true) }, 'Schließen')); m.style.left = links(d); m.hidden = false; m.querySelector('button:not(:disabled)').focus();
+  const i = d.platz, g = l.gaeste[i], m = $('gastmenue'), tun = (f) => () => { f(); speichern(); m.hidden = true; if (l.phase !== 'kampf') return zeigen(); gaesteSetzen(true); knoepfe(); }; if (!g || laeuft) return; $('tipp').hidden = true;
+  m.replaceChildren(...tipptext(g), h('div', { class: 'reihe' }, h('button', { disabled: i === 0, onclick: tun(() => S.verschieben(l, i, -1)) }, '‹ Links'), h('button', { onclick: tun(() => S.verkaufen(l, i)) }, `Verkaufen: ${g.wert}`), h('button', { disabled: i === l.gaeste.length - 1, onclick: tun(() => S.verschieben(l, i, 1)) }, 'Rechts ›')), h('button', { onclick: () => (m.hidden = true) }, 'Schließen')); m.style.left = `max(${links(d)}, 18%)`; m.hidden = false; m.querySelector('button:not(:disabled)').focus();
 }
-function einstellungen() {
-  const orte = h('div', { id: 'orte' }, Object.keys(STIMMUNG).map((k) => h('label', {}, h('input', { type: 'radio', name: 'hg', value: k, checked: k === EINST.hintergrund, onchange: () => { EINST.hintergrund = k; sichern(); hintergrund(k); } }), vorschaubild(k), h('span', {}, STIMMUNG[k].name))));
-  const schalter = (k, t) => h('label', { class: 'schalter' }, h('input', { type: 'checkbox', checked: EINST[k], onchange: (e) => { EINST[k] = e.target.checked; sichern(); audio(); } }), t);
-  T.dialog('Einstellungen', h('fieldset', {}, h('legend', {}, 'Hintergrund'), orte), h('fieldset', {}, h('legend', {}, 'Tempo der Wertung'), h('div', { class: 'reihe' }, [[1, 'Normal'], [1.6, 'Schnell'], [2.5, 'Sehr schnell']].map(([v, t]) => h('label', { class: 'schalter' }, h('input', { type: 'radio', name: 'tempo', checked: EINST.tempo === v, onchange: () => { EINST.tempo = v; sichern(); } }), t)))), schalter('ton', 'Ton'), schalter('effekte', 'Wackeln und Blitze'),
-    l && !['titel', 'start'].includes($('tafel').className) && h('button', { type: 'button', onclick: () => { $('dialog').close(); titelseite(); } }, 'Zum Titel (Run bleibt gespeichert)'));
-}
+const einstellungen = () => D.einstellungen(l && titelseite);
+
+/** Rahmen und Knöpfe der übrigen HTML-Teile kommen aus denselben Zeichnungen */
+function stilbilder() { for (const [n, p] of [['rahmen', rahmenbild()], ['rot', knopfbild(' ', { w: 40 })], ['lila', knopfbild(' ', { w: 40, art: 'neben' })], ['grau', knopfbild(' ', { w: 40, aus: true })]]) document.documentElement.style.setProperty('--' + n, `url(${p.canvas().toDataURL()})`); }
 
 /* ---------- Start ---------- */
 const wunsch = { deck: istFrei(profil, EINST.deck) ? EINST.deck : 'alt', grad: Math.min(EINST.grad, profil.grad), saat: new URLSearchParams(location.search).get('saat')?.replace(/\D/g, '') ?? '' };
@@ -200,9 +205,9 @@ function neu() {
 }
 function titelseite() { T.zu(); l = null; laeuft = true; sichtbar(false); for (const d of karten.values()) entferne(d); karten.clear(); gaesteSetzen(); setzeGegner(null); $('gastmenue').hidden = $('tipp').hidden = $('buch').hidden = $('oeffnen').hidden = true; const alt = geladen(); titelAn([
     alt && { id: 'weiter', name: 'Weiterspielen', zusatz: `Nacht ${alt.nacht}`, tun: (d) => { audio(); verbrenne(d, () => { titelAus(); l = alt; zeigen(); }); } }, { id: 'neu', name: 'Neuer Run', tun: (d) => { audio(); verbrenne(d, neu); } },
-    { id: 'sammlung', name: 'Sammlung', tun: () => T.sammlung(profil) }, { id: 'regeln', name: 'So geht’s', tun: T.regeln }, { id: 'einstellungen', name: 'Einstellungen', tun: einstellungen }].filter(Boolean)); }
+    { id: 'sammlung', name: 'Sammlung', tun: () => D.sammlung(profil) }, { id: 'regeln', name: 'So geht’s', tun: D.regeln }, { id: 'einstellungen', name: 'Einstellungen', tun: einstellungen }].filter(Boolean)); }
 $('welt').addEventListener('pointermove', (e) => l && zeiger(e));
 $('welt').addEventListener('pointerdown', (e) => { if (!l || l.phase !== 'kampf') return; zeiger(e); if (unter?.karte) { $('gastmenue').hidden = true; umschalten(unter.karte); } else if (unter && l.gaeste[unter.platz]) gastmenue(unter); else $('gastmenue').hidden = true; });
-$('spielen').onclick = ausspielen; $('abwerfen').onclick = abwerfen; $('oeffnen').onclick = einstellungen; $('buch').onclick = () => T.buch(l);
+$('spielen').onclick = ausspielen; $('abwerfen').onclick = abwerfen; $('oeffnen').onclick = einstellungen; $('buch').onclick = () => D.buch(l);
 addEventListener('keydown', (e) => { if (e.key >= '1' && e.key <= '9' && !$('dialog').open && l?.phase === 'kampf') { const k = l.kampf.hand[e.key - 1]; if (k) umschalten(k.id); } });
-Promise.all([10, 15].map((n) => document.fonts.load(`20px "Jersey ${n}"`, 'Aä9×'))).then(() => { tischDecken(); starten(); titelseite(); document.body.dataset.bereit = '1'; });
+Promise.all([10, 15].map((n) => document.fonts.load(`20px "Jersey ${n}"`, 'Aä9×'))).then(() => { stilbilder(); tischDecken(); starten(); titelseite(); document.body.dataset.bereit = '1'; });

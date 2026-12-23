@@ -10,7 +10,7 @@ import { folienmaterial, uhr } from './glanz.js';
 
 const L = (...p) => p, buehne = document.getElementById('buehne');
 /** Stellschrauben, an denen das Spiel dreht */
-export const b = { hitzeZiel: 0.6, wackel: 0, halt: 0, gegner: null, zoom: 0, riss: 0, welle: 9, dunkel: 0, dunkelZiel: 0 };
+export const b = { hitzeZiel: 0.6, wackel: 0, halt: 0, gegner: null, zoom: 0, riss: 0, welle: 9, dunkel: 0, dunkelZiel: 0, schleier: 0 };
 /** Treffer spürbar machen: wucht 0..1 */
 export function einschlag(wucht) { if (sanft()) return; b.wackel = 8 + wucht * 30; b.zoom = 1.5 + wucht * 5; b.riss = 0.4 + wucht * 1.6; b.halt = performance.now() + 50 + wucht * 70; if (wucht > 0.3) b.welle = 0; }
 export const maus = new THREE.Vector2(0, 0);
@@ -29,6 +29,9 @@ const leinwand = document.getElementById('welt');
 const renderer = new THREE.WebGLRenderer({ canvas: leinwand, antialias: false }); renderer.autoClear = false;
 const D = H / 2 / Math.tan((FOV * Math.PI) / 360), welt = new THREE.Scene(), kamera = basis.clone();
 export const vorn = new THREE.Scene(), kVorn = new THREE.PerspectiveCamera(FOV, W / H, 100, 4000); kVorn.position.z = D;
+/** Ebene über dem Tisch für Einstellungen, Sammlung und Co.; der Schleier dunkelt alles darunter ab */
+export const oben = new THREE.Scene(); oben.visible = false;
+const schleier = new THREE.Mesh(new THREE.PlaneGeometry(6000, 4000), new THREE.MeshBasicMaterial({ color: '#050309', transparent: true, opacity: 0, depthWrite: false })); schleier.position.z = -400; schleier.renderOrder = -9; oben.add(schleier);
 const ziel = new THREE.WebGLRenderTarget(480, 270, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType });
 const post = new THREE.ShaderMaterial({
   uniforms: { bild: { value: ziel.texture }, hitze: { value: 0 }, blitz: { value: 0 }, t: { value: 0 }, riss: { value: 0 }, welle: { value: 9 }, dunkel: { value: 0 }, mass: { value: new THREE.Vector2(480, 270) } }, depthTest: false, depthWrite: false,
@@ -107,18 +110,18 @@ const fm = [textur(B.fledermaus(false)), textur(B.fledermaus(true))], schwarm = 
 export function ausschwaermen() { schwarm.filter((f) => f.wild).forEach((f) => Object.assign(f, { x: 240 + (Math.random() - 0.5) * 60, y: 90 + (Math.random() - 0.5) * 50, vx: (Math.random() - 0.5) * 190, vy: -20 - Math.random() * 70, l: 2.6 })); }
 
 /* ---------- Vordergrund: Tafeln mit Dicke, Federung und Schatten ---------- */
-export const PX = 3, dinge = [];
+export const PX = 3, dinge = [], breite = (p) => (p.w * PX) / (p.fein ?? 1), hoehe = (p) => (p.h * PX) / (p.fein ?? 1); // fein: Bild mit mehreren Texeln je Pixel, für kleine Schrift
 export class Ding {
-  constructor(p, { dicke = 4, schatten = true } = {}) {
+  constructor(p, { dicke = 4, schatten = true, szene = vorn } = {}) {
     this.g = new THREE.Group(); this.i = new THREE.Group(); this.g.add(this.i);
-    this.w = p.w * PX; this.h = p.h * PX;
+    this.w = breite(p); this.h = hoehe(p);
     const geo = new THREE.PlaneGeometry(this.w, this.h), t = textur(p);
     this.mat = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5 }); const rand = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, color: '#5b4668' });
     for (let k = dicke; k >= 1; k--) { const m = new THREE.Mesh(geo, rand); m.position.set(0, 0, -k * 2.600); this.i.add(m); }
     this.f = new THREE.Mesh(geo, this.mat); this.f.userData.ding = this; this.i.add(this.f);
     if (schatten) { this.s = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, color: '#0a0414', transparent: true, opacity: 0.42, depthWrite: false })); this.g.add(this.s); }
     this.p = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 1 }; this.z = { ...this.p }; this.v = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, s: 0 };
-    this.b = 1; this.phase = Math.random() * 6; vorn.add(this.g); dinge.push(this);
+    this.b = 1; this.phase = Math.random() * 6; szene.add(this.g); dinge.push(this);
   }
   /** Folie auf die Vorderseite legen oder entfernen */
   folie(art, legende = false) { if (this.art === (art ?? '') + legende) return; this.art = (art ?? '') + legende; const neu = art || legende ? folienmaterial(this.mat.map, art, legende, [this.w / PX, this.h / PX]) : new THREE.MeshBasicMaterial({ map: this.mat.map, alphaTest: 0.5 }); neu.color.copy(this.mat.color); this.mat.dispose(); this.mat = this.f.material = neu; }
@@ -151,9 +154,11 @@ export function funken(x, y, n, wucht, farben, auf = 0) {
 
 /** Feuer im Vordergrund, brennt ab der Hitze `ab`. pal: eigene Farben statt der Glut */
 const braende = [];
-export function brand(x, unten, breite, hoehe, { ab = 1.1, stark = 0.42, spitz = 0.45, z = -40, pal } = {}) { const f = feuer(breite, hoehe, [Math.round(breite / PX), Math.round(hoehe / PX)], { spitz, pal }), e = { f, ab, stark, an: true }; f.position.set(x - W / 2, H / 2 - unten + hoehe / 2, z); f.renderOrder = -1; vorn.add(f); braende.push(e); return e; }
-export function neuesBild(d, p) { d.bild(p); [...d.i.children, ...(d.s ? [d.s] : [])].forEach((m) => m.scale.set((p.w * PX) / d.w, (p.h * PX) / d.h, 1)); }
-export function entferne(d) { const i = dinge.indexOf(d); if (i < 0) return; vorn.remove(d.g); dinge.splice(i, 1); d.mat.map.dispose(); d.f.geometry.dispose(); }
+export function brand(x, unten, breite, hoehe, { ab = 1.1, stark = 0.42, spitz = 0.45, z = -40, pal, szene = vorn } = {}) { const f = feuer(breite, hoehe, [Math.round(breite / PX), Math.round(hoehe / PX)], { spitz, pal }), e = { f, ab, stark, an: true }; f.position.set(x - W / 2, H / 2 - unten + hoehe / 2, z); f.renderOrder = -1; szene.add(f); braende.push(e); return e; }
+/** Lässt ein Feuer ausgehen und räumt es weg */
+export function brandWeg(e) { e.an = false; braende.splice(braende.indexOf(e), 1); e.f.removeFromParent(); e.f.geometry.dispose(); e.f.material.dispose(); }
+export function neuesBild(d, p) { d.bild(p); [...d.i.children, ...(d.s ? [d.s] : [])].forEach((m) => m.scale.set(breite(p) / d.w, hoehe(p) / d.h, 1)); }
+export function entferne(d) { const i = dinge.indexOf(d); if (i < 0) return; d.g.removeFromParent(); dinge.splice(i, 1); d.mat.map.dispose(); d.f.geometry.dispose(); }
 /** Setzt eine Figur an den Tisch (oder räumt den Stuhl). */
 export function setzeGegner(def) { b.gegner?.weg(); b.gegner = def ? new Puppe(welt, def, ruhig, fx, (w) => { if (!sanft()) { b.wackel = Math.max(b.wackel, w * 26); b.zoom = Math.max(b.zoom, w * 3); } rauschen(0.3, 0.12 + w * 0.3, 260); }) : null; return b.gegner; }
 const strahl = new THREE.Raycaster();
@@ -164,10 +169,11 @@ export function vorschaubild(k) { const e = bilder(k), p = new Pix(480, 145); fo
 export { W, H, sanft };
 function groesse() {
   const r = document.getElementById('rahmen').getBoundingClientRect(), m = Math.min(r.width / W, r.height / H), w = Math.round(W * m), h = Math.round(H * m), dpr = Math.min(2, devicePixelRatio);
-  buehne.style.width = w + 'px'; buehne.style.height = h + 'px'; buehne.style.fontSize = 16 * m + 'px'; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); pMat.size = 9 * m * dpr;
+  buehne.style.width = w + 'px'; buehne.style.height = h + 'px'; buehne.style.fontSize = 16 * m + 'px'; Object.assign(document.getElementById('dialog').style, { width: w + 'px', height: h + 'px', fontSize: 16 * m + 'px' }); renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); pMat.size = 9 * m * dpr;
   const k = Math.max(1, Math.round((h * dpr) / 270)); ziel.setSize(Math.ceil((w * dpr) / k), Math.ceil((h * dpr) / k)); post.uniforms.mass.value.set(ziel.width, ziel.height);
 }
 addEventListener('resize', groesse);
+addEventListener('pointermove', (e) => { const r = leinwand.getBoundingClientRect(); maus.set(Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1)), Math.max(-1, Math.min(1, 1 - ((e.clientY - r.top) / r.height) * 2))); });
 
 
 /* ---------- Schleife ---------- */
@@ -194,6 +200,7 @@ function schleife(jetzt) {
   post.uniforms.hitze.value = sanft() ? 0 : Math.max(0, hitze - 1); post.uniforms.t.value = t; post.uniforms.blitz.value = blitzkraft; post.uniforms.riss.value = b.riss; post.uniforms.welle.value = b.welle; post.uniforms.dunkel.value = b.dunkel; kamera.fov = FOV - b.zoom; kamera.updateProjectionMatrix();
   renderer.setRenderTarget(ziel); renderer.setClearColor('#050309'); renderer.clear(); renderer.render(welt, kamera);
   renderer.setRenderTarget(null); renderer.clear(); renderer.render(postSzene, postKamera); renderer.clearDepth(); renderer.render(vorn, kVorn);
+  schleier.material.opacity += (b.schleier - schleier.material.opacity) * Math.min(1, dt * 12); oben.visible = b.schleier > 0 || schleier.material.opacity > 0.02; if (oben.visible) { renderer.clearDepth(); renderer.render(oben, kVorn); }
 }
 
 export function starten() { groesse(); hintergrund(STIMMUNG[EINST.hintergrund] ? EINST.hintergrund : 'vollmond'); requestAnimationFrame(schleife); }
