@@ -17,7 +17,7 @@ import * as M from '../bild/menue.js';
 import { b, einschlag, funken, fx, hoehe, setzeGegner } from './buehne.js';
 import { RAMPE } from './effekte.js';
 import { reigen, setzeTief } from './titel.js';
-import { schriftzug, tisch } from './szene.js';
+import { einflug, schriftzug, tisch } from './szene.js';
 import { klang, rauschen } from './ton.js';
 import { gastbild, istLegende } from './glanz.js';
 
@@ -35,8 +35,8 @@ export const zu = () => tisch.leeren();
 export const tipp = (name, art, ...rest) => [h('b', {}, name), art && h('small', {}, art), ...rest.flat().map((x) => (typeof x === 'string' ? h('p', {}, x) : x))].filter(Boolean);
 
 /** Schild, auf Wunsch mit Knopf darüber */
-export const taste = (key, text, x, y, tun, { art = 'neben', aus = false, w = 100, s = 1, gedrueckt, tipp: t, preis, klasse, ...rest } = {}) => ({ key, sig: text + art + aus, bild: () => M.knopfbild(text, { art, aus, w, preis }), x, y, s, hub: 6, z: 30, knopf: { name: text, tun, aus, gedrueckt, tipp: t, klasse: [klasse, art].filter(Boolean).join(' ') }, ...rest });
-export const tafel = (key, x, y, w, titel, teile, ramp, rest) => ({ key, sig: titel + teile.map(([t]) => t).join(), bild: () => M.brett(w, titel, teile, ramp), x, y, ...rest });
+export const taste = (key, text, x, y, tun, { art = 'neben', aus = false, w = 100, s = 1, gedrueckt, tipp: t, preis, klasse, ...rest } = {}) => ({ key, sig: text + art + aus, bild: () => M.knopfbild(text, { art, aus, w, preis }), x, y, s, von: einflug(x, y), hub: 6, z: 30, knopf: { name: text, tun, aus, gedrueckt, tipp: t, klasse: [klasse, art].filter(Boolean).join(' ') }, ...rest });
+export const tafel = (key, x, y, w, titel, teile, ramp, rest) => ({ key, sig: titel + teile.map(([t]) => t).join(), bild: () => M.brett(w, titel, teile, ramp), x, y, von: einflug(x, y), ...rest });
 /** Mehrere Tasten nebeneinander, mittig um x; liste: [Schlüssel, Text, tun, Extras] */
 export function tastenreihe(liste, x, y, s, luecke = 10) { const w = liste.map(([, t]) => M.knopfbreite(t)), voll = w.reduce((n, a) => n + a * 3 * s + luecke, -luecke); let links = x - voll / 2; return liste.map(([key, t, tun, extra], i) => { const m = links + w[i] * 1.5 * s; links += w[i] * 3 * s + luecke; return taste(key, t, m, y, tun, { w: w[i], s, ...extra }); }); }
 const stimmung = (hitze = 2.1) => { b.hitzeZiel = hitze; b.dunkelZiel = 0.5; };
@@ -51,7 +51,7 @@ export function startwahl(p, w, laufend, { beginnen, zurueck }) {
   const stufen = tastenreihe(GRADE.map((g, i) => ['stufe-' + i, g.name, () => { w.grad = i + 1; klang(330 + i * 40, 0.08, 0.1, 'square'); neu(); }, { art: i + 1 === w.grad ? 'haupt' : 'neben', aus: i >= p.grad, gedrueckt: i + 1 === w.grad, klasse: 'stufe', tipp: () => tipp(g.name, null, i < p.grad ? GRADE.slice(0, i + 1).map((x) => x.text) : `Gewinne auf ${GRADE[i - 1].name}, um das freizuschalten.`) }]), 800, 812, 0.78);
   const ix = ids.indexOf(w.deck), feld = h('input', { type: 'text', inputmode: 'numeric', maxlength: 10, placeholder: 'Zufall', value: w.saat, 'aria-label': 'Seed', oninput: (e) => { w.saat = e.target.value = e.target.value.replace(/\D/g, ''); } });
   tisch.zeige('start', [...zug.teile, ...decks, tafel('decktext', 800, 722, 330, null, [[DECKS[w.deck].name + ': ' + DECKS[w.deck].text, M.HELL]]), ...stufen,
-    { key: 'seed', bild: () => M.leerbrett(108, 38, 'Seed'), x: 1380, y: 370, starr: true }, taste('los', 'Los geht’s', 1380, 235, () => { klang(98, 0.5, 0.2, 'sawtooth', 0, 45); beginnen(); }, { art: 'haupt', w: 100, s: 1.2 }), taste('zurueck', 'Zurück', 180, 235, zurueck, { w: 80 }),
+    { key: 'seed', bild: () => M.leerbrett(108, 38, 'Seed'), x: 1380, y: 370, starr: true, von: einflug(1380, 370) }, taste('los', 'Los geht’s', 1380, 235, () => { klang(98, 0.5, 0.2, 'sawtooth', 0, 45); beginnen(); }, { art: 'haupt', w: 100, s: 1.2 }), taste('zurueck', 'Zurück', 180, 235, zurueck, { w: 80 }),
     laufend && tafel('warnung', 190, 370, 108, null, [[`Dein laufender Run (Nacht ${laufend.nacht}) wird ersetzt.`, M.ORANGE]])].filter(Boolean), { feuer: [...zug.feuer, { key: 'feuer-' + w.deck, x: 800 + (ix - 3.5) * 186, unten: 690, breite: 380, hoehe: 520, art: { spitz: 0.4, stark: 1.1 } }] });
   tisch.huelle.append(h('label', { class: 'seed' }, feld));
 }
@@ -78,8 +78,10 @@ export function auswahl(l, { kaempfen, ueberspringen }) {
 const muenzbild = () => { const p = new Pix(16, 16); muenze(p, 8, 8, 6); return p.kontur(T); };
 export function beute(l, weiter) {
   const x = l.beute, z = [['Sieg', x.sieg], [x.haende === 1 ? '1 übrige Hand' : `${x.haende} übrige Hände`, x.haende], ['Zinsen, 1 je 4 Münzen', x.zinsen], ['Gäste', x.gaeste]].filter(([, n]) => n), summe = x.sieg + x.haende + x.zinsen + x.gaeste, zug = schriftzug('BEUTE'); stimmung(); let m = 0;
-  const reihen = z.flatMap(([t, n], i) => { const t0 = 420 + i * 330, y = 268 + i * 82; return [{ key: 'zeile-' + i, bild: () => M.brett(170, t, [], M.HELL), x: 640, y, von: { x: -300, y, ry: 0 }, verzug: t0, da: (d) => { d.stoss(2, 4); klang(330 * 1.19 ** i, 0.16, 0.12); } }, { key: 'plus-' + i, bild: () => textPix('+' + n, 30, GOLD, { kante: 2 }), x: 960, y, dicke: 0, s: 0.62, von: { x: 960, y, s: 0.05, ry: 0 }, verzug: t0 + 90 },
-    ...Array.from({ length: Math.min(n, 14) }, (_, k) => { const j = m++, turm = Math.floor(k / 7); return { key: 'm' + j, bild: muenzbild, x: 800 + (i - (z.length - 1) / 2) * 210 + turm * 56 - 28, y: 756 - (k % 7) * 20, z: (k % 7) * 3, s: 1.4, dicke: 3, starr: true, von: { x: 800 + (Math.random() - 0.5) * 500, y: -80, ry: 3 }, verzug: t0 + 150 + k * 45, da: (d) => { klang(1180 + k * 60, 0.09, 0.05, 'triangle'); funken(d.p.x, d.p.y, 3, 160, GOLD); }, ab: (d) => d.nach(160, 270, { s: 0.5, ry: 5 }) }; })]; });
+  const bretter = z.map(([t]) => M.brett(170, t, [], M.HELL)); let unten = 218;
+  const reihen = z.flatMap(([t, n], i) => { const t0 = 420 + i * 330, hoch = hoehe(bretter[i]) * 0.86, y = unten + hoch / 2; unten += hoch + 14; // Luft zwischen den Brettern, sonst schneiden sie sich beim Schaukeln
+     return [{ key: 'zeile-' + i, bild: () => bretter[i], x: 640, y, s: 0.86, von: einflug(0, y), verzug: t0, da: (d) => { d.stoss(2, 4); klang(330 * 1.19 ** i, 0.16, 0.12); } }, { key: 'plus-' + i, bild: () => textPix('+' + n, 30, GOLD, { kante: 2 }), x: 960, y, dicke: 0, s: 0.62, von: { x: 1760, y: 450 - y, s: 0.05, ry: 0 }, verzug: t0 + 90 },
+    ...Array.from({ length: Math.min(n, 14) }, (_, k) => { const j = m++, turm = Math.floor(k / 7); return { key: 'm' + j, bild: muenzbild, x: 800 + (i - (z.length - 1) / 2) * 210 + turm * 56 - 28, y: 756 - (k % 7) * 20, z: (k % 7) * 3, s: 1.4, dicke: 3, starr: true, von: { x: 1600 + (Math.random() - 0.5) * 500, y: 530, ry: 3 }, verzug: t0 + 150 + k * 45, da: (d) => { klang(1180 + k * 60, 0.09, 0.05, 'triangle'); funken(d.p.x, d.p.y, 3, 160, GOLD); }, ab: (d) => d.nach(160, 270, { s: 0.5, ry: 5 }) }; })]; });
   tisch.zeige('beute', [...zug.teile, ...reihen, taste('nimm', `${muenzen(summe)} einstreichen`, 800, 842, () => { for (let i = 0; i < 5; i++) klang(880 + i * 160, 0.1, 0.07, 'triangle', i * 0.05); weiter(); }, { art: 'haupt', w: 130, s: 1.15, verzug: 500 })], { feuer: zug.feuer, vorlesen: z.map(([t, n]) => h('p', {}, `${t}: +${n}`)) });
 }
 
@@ -87,7 +89,7 @@ export function beute(l, weiter) {
 /** Die eigenen Gäste oben links; ein Klick öffnet ihr Menü */
 function gastreihe(l, menue) {
   const n = S.plaetze(l), schritt = Math.min(112, 540 / (n - 1)), s = Math.min(0.86, schritt / 124), nr = zaehler();
-  return [...l.gaeste.map((g, i) => ({ key: nr(`gast-${g.id}`), sig: g.glanz, bild: () => gastbild(g.id), folie: g.glanz, legende: istLegende(g.id), x: 72 + i * schritt, y: 92, s, hub: -8, von: { x: 800, y: 480, s: 1.5, ry: 0 }, da: (d) => { d.stoss(4, 9); funken(d.p.x, d.p.y, 10, 260, GOLD); },
+  return [...l.gaeste.map((g, i) => ({ key: nr(`gast-${g.id}`), sig: g.glanz, bild: () => gastbild(g.id), folie: g.glanz, legende: istLegende(g.id), x: 72 + i * schritt, y: 92, s, hub: -8, von: { x: 1600, y: 0, s: 1.5, ry: 0 }, da: (d) => { d.stoss(4, 9); funken(d.p.x, d.p.y, 10, 260, GOLD); },
     knopf: { name: `${GAESTE[g.id].name}, verschieben oder verkaufen`, klasse: 'gast', tipp: () => tipp(GAESTE[g.id].name, `Verkaufswert ${g.wert}`, gasttext(l, g), glanzzeile(g.glanz)), tun: (d) => { d.platz = i; tisch.tippWeg(); menue(d); } } })),
   ...Array.from({ length: Math.max(0, n - l.gaeste.length) }, (_, k) => ({ key: `stuhl-${l.gaeste.length + k}`, bild: () => gastbild(), x: 72 + (l.gaeste.length + k) * schritt, y: 92, s, dicke: 0, schatten: false, von: { y: -160, ry: 0 } }))];
 }
@@ -105,7 +107,8 @@ function auslage(liste, { y = 580, s = 1.42, von, text } = {}) {
     const x = 800 + (i - (liste.length - 1) / 2) * schritt, m = i - (liste.length - 1) / 2, info = () => tipp(w.name, w.art, w.text, w.grund ? h('p', { class: 'grund' }, w.grund) : []), gross = s * (w.s ?? 1), start = von?.(i) ?? {}, zeile = text && w.text.map((t) => t.textContent ?? t).join(' ');
     const schild = () => M.warenschild(w.name, w.knopf, { breite, klein, ramp: w.ramp, aus: !!w.grund, preis: w.preis, text: zeile });
     const bild = { key: w.key, bild: w.bild, folie: w.folie, legende: w.legende, x, y, s: gross, rz: -m * 0.02, dicke: 6, ...start, knopf: { name: `${w.name}, ${w.art}`, klasse: 'ansehen', tipp: info } }, probe = schild();
-    return [bild, { key: 'kauf-' + w.key, sig: [w.name, w.knopf, w.grund, schritt, klein].join(), bild: schild, x, y: y + (w.bild().h * 3 * gross) / 2 + 18 + hoehe(probe) / 2, z: 24, hub: 4, dicke: 3, verzug: start.verzug && start.verzug + 120, knopf: { name: w.knopf + ': ' + w.name, klasse: w.klasse ?? 'kauf', aus: !!w.grund, tipp: () => (w.grund ? info() : null), tun: () => { klang(520, 0.12, 0.12); w.tun(); } } }];
+    const yS = y + (w.bild().h * 3 * gross) / 2 + 18 + hoehe(probe) / 2;
+    return [bild, { key: 'kauf-' + w.key, sig: [w.name, w.knopf, w.grund, schritt, klein].join(), bild: schild, x, y: yS, von: { x, y: yS + 560, ry: 0 }, z: 24, hub: 4, dicke: 3, verzug: start.verzug && start.verzug + 120, knopf: { name: w.knopf + ': ' + w.name, klasse: w.klasse ?? 'kauf', aus: !!w.grund, tipp: () => (w.grund ? info() : null), tun: () => { klang(520, 0.12, 0.12); w.tun(); } } }];
   });
 }
 const zumStuhl = (l) => (d) => d.nach(72 + l.gaeste.length * 112, 92, { s: 0.86, z: 200 }), verglueht = (d) => { funken(d.p.x, d.p.y, 40, 420, RAMPE.hoelle, 1); d.nach(800, 420, { s: 0.2, ry: 6 }); };
@@ -124,7 +127,7 @@ function packwahl(l, tun, menue) {
   const o = l.laden.offen, p = PAECKCHEN[o.id], frisch = tisch.name !== 'paeckchen', nr = zaehler();
   const liste = o.waren.map((w, i) => { const x = ware(l, w), key = nr(`p-${w.art}-${w.id}` + (w.karte ? `-${w.karte.rang}${w.karte.farbe}` : '')); return { ...x, key, knopf: 'Nehmen', klasse: 'nehmen', grund: S.kaufbar(l, w), tun: () => { if (w.art !== 'ritual' || w.id === 'weihe') tisch.schicke(key, w.art === 'gast' ? zumStuhl(l) : verglueht); tun((y) => S.paeckchenNehmen(y, i)); } }; });
   tisch.zeige('paeckchen', [...(p.art === 'gast' ? gastreihe(l, menue) : []), { key: 'pack-' + o.id, bild: () => paeckchen(o.id), x: 1400, y: 250, s: 1.25, dicke: 6 }, tafel('wahl', 24 + Math.max(100, M.knopfbreite(p.name)) * 1.5, 270, Math.max(100, M.knopfbreite(p.name)), p.name, [[`Noch ${o.nimmt} wählen`, M.GRUEN]], M.GRUEN), taste('rest', 'Rest liegen lassen', 1390, 400, () => tun(S.paeckchenSchliessen), { s: 0.78 }),
-    ...auslage(liste, { y: liste.length <= 3 ? 470 : 560, s: 1.5, text: liste.length <= 3, von: (i) => (frisch ? { von: { x: 1400, y: 250, s: 0.2, ry: 5, rz: 1 }, verzug: 620 + i * 140 } : {}) })]);
+    ...auslage(liste, { y: liste.length <= 3 ? 470 : 560, s: 1.5, text: liste.length <= 3, von: (i) => (frisch ? { von: { x: 2200, y: 200, s: 0.2, ry: 5, rz: 1 }, verzug: 620 + i * 140 } : {}) })]);
   if (frisch) { const d = tisch.teile.get('pack-' + o.id).d; rauschen(0.4, 0.2, 700); klang(90, 0.5, 0.2, 'sawtooth', 0, 180); for (let i = 0; i < 4; i++) setTimeout(() => { d.v.rz += (i % 2 ? -1 : 1) * 16; d.v.s += 2; }, i * 120); setTimeout(() => { if (tisch.name !== 'paeckchen') return; einschlag(0.35); funken(d.p.x, d.p.y, 90, 640, [...GOLD, '#8ae8c0'], 1); }, 560); o.waren.forEach((_, i) => klang(330 * 1.12 ** i, 0.18, 0.13, 'triangle', 0.62 + i * 0.14)); }
 }
 let auswahlen = new Set(), welches = null;

@@ -18,7 +18,7 @@ class Szene {
     for (const t of liste) {
       let e = this.teile.get(t.key);
       if (!e) {
-        const d = new Ding(t.bild(), { dicke: t.dicke ?? 5, schatten: t.schatten ?? true, szene: this.welt }); d.folie(t.folie, t.legende); d.starr = t.starr; e = { d, t }; this.teile.set(t.key, e); const v = { x: t.x, y: 1120, ry: 2.4, rz: 0, s: t.s ?? 1, z: 0, ...t.von }; d.nach(v.x, v.y, v).sofort();
+        const d = new Ding(t.bild(), { dicke: t.dicke ?? 5, schatten: t.schatten ?? true, szene: this.welt }); d.folie(t.folie, t.legende); d.starr = t.starr; e = { d, t }; this.teile.set(t.key, e); const { x, y, ...rest } = { x: t.x + 800, y: -670, ry: 2.4, rz: 0, s: t.s ?? 1, z: 0, ...t.von }; d.nach(x, y, rest).sofort();
         const los = () => { if (this.teile.get(t.key) !== e) return; e.bereit = true; this.lage(e); if (ruhig) d.sofort(); else if (e.t.knopf) klang(250 + (n % 9) * 35, 0.05, 0.05, 'square'); if (e.t.da) setTimeout(() => this.teile.get(t.key) === e && e.t.da(d), ruhig ? 0 : 190); }; ruhig ? los() : setTimeout(los, t.verzug ?? 40 + n++ * 55);
       } else if (e.t.sig !== t.sig) { neuesBild(e.d, t.bild()); e.d.folie(t.folie, t.legende); e.d.stoss(2.5, 4); }
       e.t = t; e.an = false; if (e.bereit) this.lage(e);
@@ -50,12 +50,14 @@ class Szene {
   }
   leeren() { for (const [k, e] of this.teile) this.abgang(k, e); for (const f of this.feuer.values()) brandWeg(f); this.feuer.clear(); this.name = this.huelle.className = ''; this.sperre = false; this.tippWeg(); this.huelle.replaceChildren(); }
 }
+/** Einflug für Schilder: auf eigener Höhe von der nächsten Seite, sonst von unten oder oben. So kreuzen sich übereinanderliegende nicht */
+export const einflug = (x, y) => (y > 200 && y < 620 && x < 420 ? { x: -420, y, ry: 0 } : y > 200 && y < 620 && x > 1180 ? { x: 2020, y, ry: 0 } : y > 420 ? { x, y: y + 560, ry: 0 } : { x, y: -160, ry: 0 });
 export const tisch = new Szene($('tafel'), vorn), davor = new Szene($('dialog'), oben);
 
 /** Schriftzug aus fallenden Buchstaben; liefert Teile und das Feuer dahinter */
 export function schriftzug(text, y = 78, s = 0.86, ramp = GLUTROT) {
   const buchstabe = (c) => textPix(c, 30, ramp, { kante: 4, rand: '#14060e' }), mitte = (p) => p.oben + p.h / 2, null_ = mitte(buchstabe('H')), bilder = [...text].map((c) => (c === ' ' ? null : buchstabe(c))), weite = (p) => (p ? p.w * 3 * s - 6 : 26 * s * 1.4), breite = bilder.reduce((n, p) => n + weite(p), 0); let x = W / 2 - breite / 2; const teile = [];
-  bilder.forEach((p, i) => { const bw = weite(p); if (p) teile.push({ key: `z${i}`, sig: text[i], bild: () => p, x: x + bw / 2, y: y + (i % 2 ? 4 : -3) + (mitte(p) - null_) * 3 * s, s, rz: (i % 2 ? 1 : -1) * 0.025, z: 10, dicke: 6, verzug: 60 + i * 40, von: { y: -200, ry: 0, rz: (i % 3) - 1 }, da: (d) => { d.stoss(2, 4); funken(d.p.x, d.p.y - 40, 7, 240, GLUTROT); klang(80 + i * 5, 0.12, 0.1, 'sine', 0, 45); } }); x += bw; });
+  bilder.forEach((p, i) => { const bw = weite(p); if (p) teile.push({ key: `z${i}`, sig: text[i], bild: () => p, x: x + bw / 2, y: y + (i % 2 ? 4 : -3) + (mitte(p) - null_) * 3 * s, s, rz: (i % 2 ? 1 : -1) * 0.025, z: 10, dicke: 6, verzug: 60 + i * 40, von: { y: 650, ry: 0, rz: (i % 3) - 1 }, ab: (d) => d.nach(d.p.x + W / 2, -260, { rz: (Math.random() - 0.5) * 1.6 }), da: (d) => { d.stoss(2, 4); funken(d.p.x, d.p.y - 40, 7, 240, GLUTROT); klang(80 + i * 5, 0.12, 0.1, 'sine', 0, 45); } }); x += bw; });
   return { teile, feuer: [{ key: 'zug', x: W / 2, unten: y + 66 * s, breite: breite * 1.35, hoehe: 210 * s, art: { spitz: 0.06 } }] };
 }
 
