@@ -22,6 +22,16 @@ export const RITUALE: Record<string, Ritual> = {
   besessen: { name: 'Besessenheit', text: 'Bis zu 2 Karten geben beim Werten +5 Fluch.', preis: 4, max: 2, tat: 'besessen' },
   vergolden: { name: 'Leichengold', text: '1 Karte gibt beim Werten 2 Münzen.', preis: 4, max: 1, tat: 'vergoldet' },
 };
+/** Päckchen: man sieht `zeigt` Dinge und behält `nimmt` davon. */
+export const PAECKCHEN: Record<string, { name: string; text: string; art: 'gast' | 'seite' | 'ritual' | 'karte'; preis: number; zeigt: number; nimmt: number; gewicht: number }> = {
+  sarg: { name: 'Sarg', text: 'Wähle 1 von 3 Gästen.', art: 'gast', preis: 6, zeigt: 3, nimmt: 1, gewicht: 4 },
+  gruft: { name: 'Familiengruft', text: 'Wähle 2 von 5 Gästen.', art: 'gast', preis: 10, zeigt: 5, nimmt: 2, gewicht: 1 },
+  buch: { name: 'Zerrissenes Buch', text: 'Wähle 1 von 3 Buchseiten.', art: 'seite', preis: 4, zeigt: 3, nimmt: 1, gewicht: 4 },
+  waelzer: { name: 'Dicker Wälzer', text: 'Wähle 2 von 5 Buchseiten.', art: 'seite', preis: 7, zeigt: 5, nimmt: 2, gewicht: 1.5 },
+  kiste: { name: 'Ritualkiste', text: 'Wähle 1 von 3 Ritualen und vollziehe es sofort.', art: 'ritual', preis: 4, zeigt: 3, nimmt: 1, gewicht: 3 },
+  buendel: { name: 'Gezinktes Bündel', text: 'Wähle 1 von 4 Spielkarten für dein Deck.', art: 'karte', preis: 3, zeigt: 4, nimmt: 1, gewicht: 3 },
+  stapel: { name: 'Gezinkter Stapel', text: 'Wähle 2 von 6 Spielkarten für dein Deck.', art: 'karte', preis: 5, zeigt: 6, nimmt: 2, gewicht: 1.5 },
+};
 /** Erbstücke gelten bis zum Ende des Runs. */
 export const ERBE: Record<string, { name: string; text: string; preis: number }> = {
   knochenhand: { name: 'Knochenhand', text: 'Eine Hand mehr pro Kampf.', preis: 11 },

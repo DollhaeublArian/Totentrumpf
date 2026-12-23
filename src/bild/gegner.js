@@ -1,5 +1,5 @@
 import { Pix, saat } from './pixel.js';
-import { T, KNOCHEN, GOLD, HOLZ, BLUT } from './bilder.js';
+import { T, KNOCHEN, GOLD, HOLZ, BLUT, rueckseite } from './bilder.js';
 
 /* Jeder Gegner ist eine Gliederpuppe aus Pixel-Teilen. Maße in groben Pixeln.
    teile(stufe) liefert die Bilder je Verletzungsstufe (0 heil, 1 angeschlagen, 2 fast besiegt). */
@@ -135,3 +135,5 @@ export function brustbild(def) {
   b.kopf.auf(p, hx, hy); if (b.krone) b.krone.auf(p, hx + 11, hy - 10); b.maul.auf(p, Math.round(hx + b.maulPos[0] - b.maul.w / 2), hy + b.maulPos[1]); b.augen.forEach(([x, y]) => b.auge.auf(p, Math.round(hx + x - b.auge.w / 2), Math.round(hy + y - b.auge.h / 2)));
   if (b.zeiger) { b.zeiger[0].auf(p, hx + 31, hy + 21); } return p;
 }
+/** Rückseite eines Startdecks */
+export const deckbild = (def) => faerbe({ leib: rueckseite() }, def).leib;
