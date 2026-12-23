@@ -1,20 +1,30 @@
-import type { GastStand, HandArt, Karte, Lauf } from '../core/typen.ts';
-import { mitDrilling, mitPaar, mitStrasse } from '../core/haende.ts';
+import type { Glanz, GastStand, HandArt, Karte, Lauf } from '../core/typen.ts';
+import { ARTEN, kartenwert, mitDrilling, mitPaar, mitStrasse } from '../core/haende.ts';
+import { glanzWuerfeln, vernichten } from '../core/regeln.ts';
+import { eins } from '../core/zufall.ts';
 import type { Plus } from './decks.ts';
 
 export interface Wirkung { seelen?: number; fluch?: number; mal?: number; muenzen?: number }
 export interface Umstand {
-  l: Lauf; st: GastStand; art: HandArt; gespielt: Karte[]; wertend: Karte[]; rest: Karte[]; letzteHand: boolean; freieStuehle: number;
+  l: Lauf; st: GastStand; art: HandArt; gespielt: Karte[]; wertend: Karte[];
+  /** wertende Karten, die nicht zur Pokerhand gehören */
+  beiwerk: Karte[]; rest: Karte[]; letzteHand: boolean; freieStuehle: number;
   /** Änderungen, die erst nach der Wertung gelten */
   danach: (f: () => void) => void;
 }
 export interface Gast {
-  name: string; text: (bonus: number) => string; preis: number; selten: 0 | 1 | 2; bonus?: number;
+  name: string; text: (bonus: number) => string; preis: number; selten: 0 | 1 | 2 | 3; bonus?: number;
   karte?: (u: Umstand, k: Karte, i: number) => Wirkung | undefined;
   hand?: (u: Umstand) => Wirkung | undefined;
   /** Wie oft eine wertende Karte zusätzlich wertet */
   mehrfach?: (u: Umstand, k: Karte, i: number) => number;
   plus?: Plus;
+  /** Fester Glanz */
+  glanz?: Glanz; alleWerten?: boolean; zugabe?: boolean; rettet?: boolean;
+  /** Karten haben das Deck für immer verlassen */
+  verlust?: (st: GastStand, n: number) => void;
+  /** Ein anderer Gast wurde verkauft */
+  verkauf?: (st: GastStand) => void;
   /** Rückgabe true: der Gast hat reagiert */
   abwurf?: (l: Lauf, st: GastStand, ks: Karte[]) => boolean;
   /** anteil: Schaden der Hand geteilt durch die volle Lebenskraft */
@@ -24,6 +34,9 @@ export interface Gast {
   sieg?: (l: Lauf, st: GastStand) => number;
 }
 const komma = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
+const zwei = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+/** Kartensumme, wie sie der Zahlenmystiker zählt */
+export const summe = (ks: Karte[]) => ks.reduce((n, k) => n + kartenwert(k), 0);
 
 export const GAESTE: Record<string, Gast> = {
   giftmischerin: { name: 'Giftmischerin', preis: 5, selten: 0, text: () => 'Jede wertende Karte, die niedriger ist als die vorige: +3 Fluch. Es zählt deine Klickreihenfolge.', karte: (u, k, i) => (i && k.rang < u.wertend[i - 1].rang ? { fluch: 3 } : undefined) },
@@ -44,7 +57,7 @@ export const GAESTE: Record<string, Gast> = {
   grabraeuber: { name: 'Grabräuber', preis: 7, selten: 1, text: () => '+4 Fluch für jede Karte, die deinem Deck auf 52 fehlt.', hand: (u) => { const n = 52 - u.l.deck.length; return n > 0 ? { fluch: 4 * n } : undefined; } },
   nebelfrau: { name: 'Nebelfrau', preis: 7, selten: 1, text: () => 'Fluch ×1, dazu +0,4 für jeden übersprungenen Gegner.', hand: (u) => (u.l.uebersprungen ? { mal: 1 + 0.4 * u.l.uebersprungen } : undefined) },
   rabenpost: { name: 'Rabenpost', preis: 4, selten: 0, text: () => 'Ihr Verkaufswert steigt nach jedem gewonnenen Kampf um 3.', sieg: (_, st) => ((st.wert += 3), 0) },
-  teppich: { name: 'Hungriger Teppich', preis: 8, selten: 2, bonus: 0, text: (b) => `Spielst du genau 1 Karte, frisst er sie für immer und wächst um Fluch ×0,2. Derzeit ×${komma(1 + b)}.`, hand: (u) => { if (u.gespielt.length === 1) { const id = u.gespielt[0].id; u.danach(() => { u.l.deck = u.l.deck.filter((k) => k.id !== id); u.st.bonus = Math.round((u.st.bonus + 0.2) * 10) / 10; }); } return u.st.bonus ? { mal: 1 + u.st.bonus } : undefined; } },
+  teppich: { name: 'Hungriger Teppich', preis: 8, selten: 2, bonus: 0, text: (b) => `Spielst du genau 1 Karte, frisst er sie für immer und wächst um Fluch ×0,2. Derzeit ×${komma(1 + b)}.`, hand: (u) => { if (u.gespielt.length === 1) { const id = u.gespielt[0].id; u.danach(() => { vernichten(u.l, [id]); u.st.bonus = Math.round((u.st.bonus + 0.2) * 10) / 10; }); } return u.st.bonus ? { mal: 1 + u.st.bonus } : undefined; } },
   echo: { name: 'Das Echo', preis: 7, selten: 1, text: () => 'Die erste wertende Karte wertet zweimal.', mehrfach: (_, __, i) => (i === 0 ? 1 : 0) },
   schlafwandler: { name: 'Schlafwandler', preis: 7, selten: 1, text: () => 'Enthält deine Hand eine Straße: Fluch ×2,5.', hand: (u) => (mitStrasse(u.art) ? { mal: 2.5 } : undefined) },
   blutsbruder: { name: 'Blutsbruder', preis: 8, selten: 2, text: () => 'Haben alle wertenden Karten (ab 3) dieselbe Farbe: Fluch ×2,5.', hand: (u) => (u.wertend.length > 2 && u.wertend.every((k) => k.farbe === u.wertend[0].farbe) ? { mal: 2.5 } : undefined) },
@@ -95,4 +108,34 @@ export const GAESTE: Record<string, Gast> = {
   reliquienhaendler: { name: 'Reliquienhändler', preis: 6, selten: 1, text: () => '+2 Fluch für jede verzauberte Karte in deinem Deck.', hand: ({ l }) => { const n = l.deck.filter((k) => k.zauber).length; return n ? { fluch: 2 * n } : undefined; } },
   grenzgaengerin: { name: 'Grenzgängerin', preis: 5, selten: 0, text: () => 'Haben deine wertenden Karten (ab 3) genau zwei Farben: +8 Fluch.', hand: ({ wertend: w }) => (w.length > 2 && new Set(w.map((k) => k.farbe)).size === 2 ? { fluch: 8 } : undefined) },
   zahnfee: { name: 'Zahnfee', preis: 6, selten: 1, text: () => 'Jede wertende 7: +7 Seelen und +7 Fluch.', karte: (_, k) => (k.rang === 7 ? { seelen: 7, fluch: 7 } : undefined) },
+  // Ungewöhnliche Spielstile
+  hungerkuenstler: { name: 'Hungerkünstler', preis: 7, selten: 1, text: () => 'Fluch ×1, dazu +0,3 für jede Karte, die du weniger als 5 spielst.', hand: ({ gespielt: g }) => (g.length < 5 ? { mal: 1 + 0.3 * (5 - g.length) } : undefined) },
+  einzelgaenger: { name: 'Einzelgänger', preis: 9, selten: 2, text: () => 'Spielst du nur eine Höchste Karte, wertet sie dreimal zusätzlich.', mehrfach: (u) => (u.art === 'hoch' ? 3 : 0) },
+  rattenkoenig: { name: 'Rattenkönig', preis: 7, selten: 1, text: () => 'Spielst du mindestens 2 Karten und keine über 6: Fluch ×2,2.', hand: ({ gespielt: g }) => (g.length > 1 && g.every((k) => k.rang < 7) ? { mal: 2.2 } : undefined) },
+  zahlenmystiker: { name: 'Zahlenmystiker', preis: 7, selten: 1, text: () => 'Ist die Summe deiner gespielten Karten durch 7 teilbar: Fluch ×2,2. Bildkarten zählen 10, Asse 11.', hand: ({ gespielt: g }) => (summe(g) % 7 ? undefined : { mal: 2.2 }) },
+  kartenlegerin: { name: 'Kartenlegerin', preis: 7, selten: 1, text: () => 'Klickst du mindestens 4 Karten und nie zweimal dieselbe Farbe hintereinander: Fluch ×2.', hand: ({ gespielt: g }) => (g.length > 3 && g.every((k, i) => !i || k.farbe !== g[i - 1].farbe) ? { mal: 2 } : undefined) },
+  himmelsleiter: { name: 'Himmelsleiter', preis: 7, selten: 1, text: () => 'Spielst du eine stärkere Pokerhand als zuletzt in diesem Kampf: Fluch ×2.', hand: ({ l, art }) => { const a = l.kampf!.arten; return a.length && ARTEN.indexOf(art) > ARTEN.indexOf(a[a.length - 1]) ? { mal: 2 } : undefined; } },
+  belagerer: { name: 'Der Belagerer', preis: 5, selten: 0, text: () => '+5 Fluch für jede Hand, die du in diesem Kampf schon gespielt hast.', hand: ({ l }) => (l.kampf!.zuege ? { fluch: 5 * l.kampf!.zuege } : undefined) },
+  kartenhaus: { name: 'Kartenhaus', preis: 6, selten: 1, bonus: 0, text: (b) => `Wächst mit jeder Hand um +2 Fluch. Wirfst du ab, stürzt es ein. Derzeit +${b} Fluch.`, hand: (u) => { u.danach(() => { u.st.bonus += 2; }); return u.st.bonus ? { fluch: u.st.bonus } : undefined; }, abwurf: (_, st) => { const da = st.bonus > 0; st.bonus = 0; return da; } },
+  sturmglocke: { name: 'Sturmglocke', preis: 6, selten: 1, text: () => 'Hast du keinen Abwurf mehr: Fluch ×1,9.', hand: ({ l }) => (l.kampf!.abwuerfe ? undefined : { mal: 1.9 }) },
+  totenschmaus: { name: 'Totenschmaus', preis: 5, selten: 0, bonus: 0, text: (b) => `Jede abgeworfene Karte gibt deiner nächsten Hand das Doppelte ihres Werts als Seelen. Bereit: +${b} Seelen.`, hand: (u) => { if (!u.st.bonus) return undefined; u.danach(() => { u.st.bonus = 0; }); return { seelen: u.st.bonus }; }, abwurf: (_, st, ks) => { st.bonus += 2 * summe(ks); return true; } },
+  familienfoto: { name: 'Familienfoto', preis: 6, selten: 1, text: () => 'Behältst du ein Paar auf der Hand: Fluch ×1,6.', hand: ({ rest }) => (new Set(rest.map((k) => k.rang)).size < rest.length ? { mal: 1.6 } : undefined) },
+  tuersteher: { name: 'Türsteher', preis: 5, selten: 0, text: () => 'Jede Karte mit Zauber oder Glanz, die du auf der Hand behältst: +5 Fluch.', hand: ({ rest }) => { const n = rest.filter((k) => k.zauber || k.glanz).length; return n ? { fluch: 5 * n } : undefined; } },
+  kraenzchen: { name: 'Witwenkränzchen', preis: 5, selten: 0, text: () => 'Jede Dame gibt +5 Fluch, egal ob sie wertet oder auf der Hand bleibt.', karte: (_, k) => (k.rang === 12 ? { fluch: 5 } : undefined), hand: ({ rest }) => { const n = rest.filter((k) => k.rang === 12).length; return n ? { fluch: 5 * n } : undefined; } },
+  hamsterin: { name: 'Hamsterin', preis: 6, selten: 1, text: () => '+3 Fluch für jede Karte über 52 in deinem Deck.', hand: ({ l }) => (l.deck.length > 52 ? { fluch: 3 * (l.deck.length - 52) } : undefined) },
+  ascheurne: { name: 'Ascheurne', preis: 8, selten: 2, bonus: 0, text: (b) => `Jede Karte, die dein Deck für immer verlässt, lässt sie um Fluch ×0,15 wachsen. Derzeit ×${zwei(1 + b)}.`, hand: (u) => (u.st.bonus ? { mal: 1 + u.st.bonus } : undefined), verlust: (st, n) => { st.bonus = Math.round((st.bonus + 0.15 * n) * 100) / 100; } },
+  auktionator: { name: 'Auktionator', preis: 7, selten: 2, bonus: 0, text: (b) => `Verkaufst du einen anderen Gast, wächst er um Fluch ×0,2. Derzeit ×${komma(1 + b)}.`, hand: (u) => (u.st.bonus ? { mal: 1 + u.st.bonus } : undefined), verkauf: (st) => { st.bonus = Math.round((st.bonus + 0.2) * 10) / 10; } },
+  bettelgraf: { name: 'Bettelgraf', preis: 6, selten: 1, text: () => 'Besitzt du höchstens 3 Münzen: Fluch ×2.', hand: ({ l }) => (l.muenzen < 4 ? { mal: 2 } : undefined) },
+  blutpakt: { name: 'Blutpakt', preis: 8, selten: 2, text: () => 'Fluch ×2,2. Jede Hand kostet dich dafür 2 Münzen. Ohne Münzen ruht er.', hand: ({ l }) => (l.muenzen > 1 ? { mal: 2.2, muenzen: -2 } : undefined) },
+  chirurg: { name: 'Der Chirurg', preis: 5, selten: 0, text: () => 'Besiegst du einen Gegner mit höchstens 25 % Schaden zu viel: +7 Münzen.', sieg: (l) => ((l.kampf!.ueber ?? 1) <= 0.25 ? 7 : 0) },
+  kuppler: { name: 'Der Kuppler', preis: 7, selten: 1, text: () => 'Sitzen links und rechts neben ihm Gäste gleicher Seltenheit: Fluch ×2.', hand: ({ l, st }) => { const i = l.gaeste.indexOf(st), a = l.gaeste[i - 1], b = l.gaeste[i + 1]; return a && b && GAESTE[a.id].selten === GAESTE[b.id].selten ? { mal: 2 } : undefined; } },
+  vergolderin: { name: 'Vergolderin', preis: 8, selten: 2, text: () => 'Nach jedem besiegten Hausherrn bekommt ein zufälliger Gast ohne Glanz einen.', sieg: (l) => { const ohne = l.gaeste.filter((g) => !g.glanz); if (l.tor === 2 && ohne.length) eins(l, ohne).glanz = glanzWuerfeln(l, { sicher: true }); return 0; } },
+  totenwache: { name: 'Totenwache', preis: 8, selten: 2, text: () => 'Gehen dir die Hände aus, opfert sie sich und gibt dir 2 weitere.', rettet: true },
+  // Legendär
+  trumpfkoenig: { name: 'Der Trumpfkönig', preis: 16, selten: 3, text: () => 'Die Farbe deiner ersten wertenden Karte ist Trumpf. Jede weitere wertende Karte dieser Farbe: Fluch ×1,35.', karte: (u, k, i) => (i && k.farbe === u.wertend[0].farbe ? { mal: 1.35 } : undefined) },
+  sensenmann: { name: 'Der Sensenmann', preis: 16, selten: 3, text: () => 'Fluch ×1,6. Bleiben dem Gegner nach deiner Hand höchstens 15 % Leben, holt er ihn.', hand: () => ({ mal: 1.6 }), treffer: (l, _, a) => { const k = l.kampf!; if (a > 0 && k.leben <= k.max * 0.15) k.leben = 0; } },
+  kapellmeisterin: { name: 'Die Kapellmeisterin', preis: 16, selten: 3, text: () => 'Am Ende jeder Hand wirken dein erster und dein letzter anderer Gast noch einmal. Boni je Karte wiederholt sie nicht.', zugabe: true },
+  goldkoenig: { name: 'Der Goldkönig', preis: 16, selten: 3, text: () => 'Die erste wertende Karte jeder Hand wird vergoldet. Jede wertende vergoldete Karte: Fluch ×1,3.', karte: (_, k) => (k.zauber === 'vergoldet' || k.glanz === 'gold' ? { mal: 1.3 } : undefined), hand: (u) => { const id = u.wertend[0]?.id; u.danach(() => { const k = u.l.deck.find((x) => x.id === id); if (k) k.zauber = 'vergoldet'; }); return undefined; } },
+  lichterkoenigin: { name: 'Die Lichterkönigin', preis: 14, selten: 3, glanz: 'irrlicht', text: () => 'Trägt immer Irrlicht. Fluch ×1, dazu +0,4 für jeden Gast mit Glanz, sie selbst eingeschlossen.', hand: ({ l }) => { const n = l.gaeste.filter((g) => g.glanz).length; return n ? { mal: 1 + 0.4 * n } : undefined; } },
+  hauskind: { name: 'Kind des Hauses', preis: 16, selten: 3, alleWerten: true, text: () => 'Alle gespielten Karten werten. Jede, die nicht zur Pokerhand gehört: Fluch ×1,35.', karte: (u, k) => (u.beiwerk.includes(k) ? { mal: 1.35 } : undefined) },
 };

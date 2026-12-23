@@ -1,10 +1,10 @@
 import { Pix, saat } from './pixel.js';
 import { T, HOLZ, GOLD, KNOCHEN, EISEN, GIFT, BLUT, GASTBILD, rahmen, schlitz, reisszaehne } from './bilder.js';
 
-const FAHL = ['#3a3448', '#726a80', '#aaa2b0', '#dcd6dc'], GRAU = ['#0f0c16', '#24202e', '#3e384c', '#635b74'], BLAU = ['#0c1428', '#1c3050', '#34587c', '#6a9ab8'], LILA = ['#170d26', '#331c4a', '#5a3478', '#8e60a8'], BRAUN = ['#1c1210', '#3a261e', '#60422e', '#8e6846'];
+export const FAHL = ['#3a3448', '#726a80', '#aaa2b0', '#dcd6dc'], GRAU = ['#0f0c16', '#24202e', '#3e384c', '#635b74'], BLAU = ['#0c1428', '#1c3050', '#34587c', '#6a9ab8'], LILA = ['#170d26', '#331c4a', '#5a3478', '#8e60a8'], BRAUN = ['#1c1210', '#3a261e', '#60422e', '#8e6846'];
 const nacht = (c) => [T, c[0], c[1], c[2]];
 /** Grundgerüst: Schultern, Kopf, Augen; zeichne() ergänzt, was die Figur ausmacht. */
-function person(hinten, metall, kleid, haut, zeichne, { kopf = [20, 24, 8, 10], augen = '#ff4a3a', mund = 'zaehne' } = {}) {
+export function person(hinten, metall, kleid, haut, zeichne, { kopf = [20, 24, 8, 10], augen = '#ff4a3a', mund = 'zaehne' } = {}) {
   return () => {
     const p = rahmen(nacht(hinten), metall), q = new Pix(40, 54), [x, y, a, b] = kopf;
     q.poly([[5, 50], [9, 38], [16, 34], [25, 34], [31, 38], [35, 50]], kleid, (u) => 0.95 - u * 0.7);
@@ -14,7 +14,7 @@ function person(hinten, metall, kleid, haut, zeichne, { kopf = [20, 24, 8, 10], 
     zeichne(q, 'vorn'); q.kontur(T).auf(p); return p.kontur(T);
   };
 }
-const nur = (hinten, metall, zeichne) => () => { const p = rahmen(nacht(hinten), metall), q = new Pix(40, 54); zeichne(q, p); q.kontur(T).auf(p); return p.kontur(T); };
+export const nur = (hinten, metall, zeichne) => () => { const p = rahmen(nacht(hinten), metall), q = new Pix(40, 54); zeichne(q, p); q.kontur(T).auf(p); return p.kontur(T); };
 
 Object.assign(GASTBILD, {
   messerwetzer: person(BLUT, EISEN, BRAUN, FAHL, (q, z) => { if (z === 'hinten') return; q.rect(12, 12, 17, 5, BRAUN, 0.8); q.rect(14, 8, 13, 5, BRAUN, 0.6); for (const s of [-1, 1]) { const x = 20 + s * 12; q.poly([[x - 2, 38], [x + 3, 38], [x + s * 3, 18]], EISEN, (u) => 0.98 - u * 0.5); q.rect(x - 3, 38, 7, 2, GOLD, 0.7); q.rect(x - 1, 40, 3, 7, HOLZ, 0.6); } q.linie(24, 20, 26, 30, BLUT[2]); }),
@@ -38,9 +38,9 @@ Object.assign(GASTBILD, {
 });
 
 const HOLZF = (u, v, x) => (x % 4 ? 0.7 : 0.25), WACHS = ['#7c4c48', '#b98a68', '#e2c896', '#fff3cf'], ROT = ['#5a2030', '#a04048', '#d88078'];
-const muenze = (q, x, y, r = 3) => { q.ell(x, y, r, r, GOLD); q.px(x, y, GOLD[1]); };
-const spielkarte = (q, x, y, c = BLUT[2]) => { q.rect(x, y, 8, 11, KNOCHEN, 0.85); q.rect(x + 3, y + 4, 2, 3, c); q.linie(x, y + 10, x + 7, y + 10, KNOCHEN[1]); };
-const nurVorn = (f) => (q, z) => { if (z === 'vorn') f(q); }, nurHinten = (f) => (q, z) => { if (z === 'hinten') f(q); };
+export const muenze = (q, x, y, r = 3) => { q.ell(x, y, r, r, GOLD); q.px(x, y, GOLD[1]); };
+export const spielkarte = (q, x, y, c = BLUT[2]) => { q.rect(x, y, 8, 11, KNOCHEN, 0.85); q.rect(x + 3, y + 4, 2, 3, c); q.linie(x, y + 10, x + 7, y + 10, KNOCHEN[1]); };
+export const nurVorn = (f) => (q, z) => { if (z === 'vorn') f(q); };
 Object.assign(GASTBILD, {
   treppenkind: person(LILA, HOLZ, BLAU, FAHL, nurVorn((q) => { for (let i = 0; i < 5; i++) q.rect(4 + i * 7, 48 - i * 3, 7, 6 + i * 3, HOLZ, 0.8 - i * 0.1); q.poly([[12, 19], [15, 11], [26, 11], [28, 19], [20, 15]], BRAUN, 0.7); }), { kopf: [20, 23, 7, 9], mund: 'o', augen: '#a8e8ff' }),
   zwillingsnarbe: person(BLUT, EISEN, GRAU, FAHL, nurVorn((q) => { for (const x of [16, 24]) { q.linie(x + 2, 13, x - 2, 33, BLUT[2]); for (let y = 15; y < 33; y += 4) q.linie(x - 2, y, x + 3, y + 1, BLUT[1]); } })),
@@ -90,6 +90,7 @@ export function paeckchen(id) {
   const faecher = (n) => { for (let i = 0; i < n; i++) { const x = 5 + (i * 16) / (n - 1), y = 13 + Math.abs(i - (n - 1) / 2) * 3; p.rect(x, y, 15, 24, KNOCHEN, 0.65 + i * 0.05); p.linie(x, y, x, y + 23, KNOCHEN[0]); p.rect(x + 6, y + 9, 4, 5, i % 2 ? BLUT : LILA, 0.7); } p.rect(4, 30, 33, 6, BLUT, 0.7); p.ell(20, 33, 4, 4, GOLD); };
   ({
     sarg: () => sarg(8, 3, 25, 48, HOLZ), gruft: () => { p.poly([[1, 15], [20, 1], [39, 15]], EISEN, 0.8); p.rect(3, 15, 35, 36, EISEN, (u, v, x, y) => ((y % 8 && (x + (y >> 3) * 5) % 10) ? 0.6 : 0.2)); sarg(5, 20, 14, 30, HOLZ); sarg(22, 20, 14, 30, HOLZ); p.ell(20, 9, 3, 3, KNOCHEN); },
+    thron: () => { p.poly([[3, 52], [6, 14], [20, 2], [35, 14], [38, 52]], GOLD, (u) => 0.9 - u * 0.6); p.poly([[9, 52], [11, 18], [20, 9], [30, 18], [32, 52]], [T, '#24202e'], 0.5); sarg(11, 18, 18, 33, BLUT); p.ell(20, 6, 3, 3, BLUT); for (const x of [7, 34]) p.ell(x, 30, 1.5, 1.5, BLUT); },
     buch: () => buch(9, 38, BLUT), waelzer: () => { buch(2, 32, LILA); p.rect(4, 34, 33, 16, BRAUN, (u) => 0.9 - u * 0.4); p.linie(6, 41, 36, 41, KNOCHEN[3]); p.linie(6, 44, 36, 44, KNOCHEN[2]); },
     kiste: () => { p.rect(4, 24, 33, 25, HOLZ, HOLZF); p.poly([[4, 24], [8, 10], [36, 10], [37, 24]], HOLZ, 0.9); p.rect(5, 22, 31, 4, ['#3f9a84', '#8ae8c0'], 0.8); for (const [x, y] of [[12, 6], [22, 3], [30, 7]]) p.ell(x, y, 2, 3, ['#3f9a84', '#8ae8c0', '#e8fff0']); p.ell(20, 34, 6, 6, GOLD); p.ell(20, 34, 3, 3, [T]); },
     buendel: () => faecher(4), stapel: () => { p.rect(8, 38, 26, 13, KNOCHEN, (u, v, x, y) => (y % 2 ? 0.8 : 0.4)); faecher(6); },
@@ -100,7 +101,7 @@ export function paeckchen(id) {
 /* Waren im Laden */
 export function seite(n) { const p = new Pix(40, 54), r = saat(n * 31 + 7); p.poly([[4, 5], [36, 3], [37, 49], [5, 51]], KNOCHEN.slice(1), (u, v) => 0.95 - v * 0.3 - (u < 0.08 || u > 0.93 ? 0.5 : 0)); for (let i = 0; i < 5; i++) { const x = 9 + i * 4; p.rect(x, 12 - Math.abs(i - 2), 7, 11, ['#e9ddb9', '#fff8e0'], 0.7); p.linie(x, 12 - Math.abs(i - 2), x, 22 - Math.abs(i - 2), T); p.px(x + 3, 16 - Math.abs(i - 2), i < (n % 5) + 1 ? BLUT[2] : LILA[2]); } for (let y = 28; y < 46; y += 3) p.linie(9, y, 18 + r() * 14, y, KNOCHEN[0]); p.ell(31, 43, 4, 4, BLUT); return p.kontur(T); }
 export function ritual(tat) {
-  const c = { weg: ['#ff7a35', '#ffe080'], kopie: ['#a8e8ff', '#fff'], farbe: ['#d83a38', '#ff9a8a'], rang: ['#e080ff', '#ffd0ff'], beseelt: ['#8ae8c0', '#e8fff0'], besessen: ['#ec4a3c', '#ffb08a'], vergoldet: ['#d6ae58', '#f6e8a8'] }[tat], p = rahmen([T, '#160f22', '#2a1a38'], EISEN), n = { weg: 3, kopie: 4, farbe: 5, rang: 6, beseelt: 7, besessen: 8, vergoldet: 9 }[tat];
+  const c = { weg: ['#ff7a35', '#ffe080'], kopie: ['#a8e8ff', '#fff'], farbe: ['#d83a38', '#ff9a8a'], rang: ['#e080ff', '#ffd0ff'], beseelt: ['#8ae8c0', '#e8fff0'], besessen: ['#ec4a3c', '#ffb08a'], vergoldet: ['#d6ae58', '#f6e8a8'], brennend: ['#ff7a35', '#fff6c0'], lauernd: ['#8e60a8', '#e080ff'], glanz: ['#8ac0ff', '#ffffff'], weihe: ['#ffa0e0', '#a0ffe0'] }[tat], p = rahmen([T, '#160f22', '#2a1a38'], EISEN), n = { weg: 3, kopie: 4, farbe: 5, rang: 6, beseelt: 7, besessen: 8, vergoldet: 9, brennend: 5, lauernd: 7, glanz: 8, weihe: 9 }[tat];
   for (let a = 0; a < 6.28; a += 0.03) { p.px(20 + Math.cos(a) * 14, 28 + Math.sin(a) * 14, c[0]); p.px(20 + Math.cos(a) * 11, 28 + Math.sin(a) * 11, c[0]); }
   for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 - 1.57, b = ((i + Math.floor((n - 1) / 2)) / n) * 6.283 - 1.57; p.linie(Math.round(20 + Math.cos(a) * 11), Math.round(28 + Math.sin(a) * 11), Math.round(20 + Math.cos(b) * 11), Math.round(28 + Math.sin(b) * 11), c[1]); p.rect(19 + Math.cos(a) * 17, 25 + Math.sin(a) * 19, 2, 4, KNOCHEN, 0.8); p.px(19 + Math.cos(a) * 17, 24 + Math.sin(a) * 19, '#ffc94f'); }
   return p.kontur(T);
@@ -115,6 +116,7 @@ export function erbstueck(id) {
     schaukasten: () => { q.rect(7, 10, 27, 36, HOLZ, 0.7); q.rect(10, 13, 21, 14, BLAU, 0.7); q.rect(10, 30, 21, 13, BLAU, 0.5); q.ell(16, 21, 3, 4, KNOCHEN); q.ell(26, 21, 3, 4, GIFT); q.ell(16, 37, 3, 4, BLUT); q.ell(26, 37, 3, 4, GOLD); },
     gluecksmuenze: () => { q.ell(20, 28, 13, 13, GOLD); q.ell(20, 28, 9, 9, GOLD.slice(0, 4)); q.ell(17, 26, 2, 3, [T]); q.ell(23, 26, 2, 3, [T]); q.linie(16, 33, 24, 33, T); q.poly([[29, 16], [34, 22], [28, 24]], T); },
     sparschwein: () => { q.ell(20, 29, 13, 10, GRAU); q.ell(32, 29, 4, 4, GRAU); q.poly([[23, 18], [29, 14], [29, 21]], GRAU, 0.8); for (const x of [11, 16, 23, 27]) q.rect(x, 37, 3, 6, GRAU, 0.6); q.rect(15, 19, 9, 2, GOLD, 0.9); schlitz(q, 26, 27, 1, '#ff4a3a', 3); },
+    prisma: () => { q.poly([[20, 8], [35, 38], [5, 38]], ['#5a7a9a', '#a8d0e8', '#ffffff'], (u, v) => 1 - u * 0.7); q.linie(20, 8, 23, 20, T); q.linie(23, 20, 18, 28, T); q.linie(18, 28, 22, 38, T); ['#ec4a3c', '#ffc94f', '#8ae8c0', '#8a8aff'].forEach((c, i) => { q.linie(22, 26 + i, 38, 32 + i * 4, c); q.linie(22, 27 + i, 38, 33 + i * 4, c); }); },
     schuldschein: () => { q.poly([[8, 8], [31, 6], [33, 45], [10, 47]], KNOCHEN.slice(1), 0.8); for (let y = 14; y < 36; y += 4) q.linie(13, y, 28, y - 1, KNOCHEN[0]); q.ell(26, 40, 5, 5, BLUT); q.linie(12, 41, 19, 38, BLUT[1]); },
   })[id](); q.kontur(T).auf(p); return p.kontur(T);
 }

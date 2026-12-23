@@ -9,13 +9,20 @@ import { DECKS, GRADE } from '../inhalt/decks.ts';
 import { FREISCHALTUNGEN } from '../inhalt/freischaltungen.ts';
 import { istFrei } from '../core/profil.ts';
 import { vorbild } from '../core/wertung.ts';
-import { GASTBILD, erbstueck, paeckchen, ritual, seite } from '../bild/gaeste.js';
+import { erbstueck, paeckchen, ritual, seite } from '../bild/gaeste.js';
 import { brustbild, deckbild } from '../bild/gegner.js';
 import { karte } from '../bild/bilder.js';
 import { klang, rauschen } from './ton.js';
+import { folienbild, gastbild, istLegende } from './glanz.js';
+import { GLANZ, ZAUBER } from '../inhalt/glanz.ts';
 
-const bild = (p, name) => { const c = p.canvas(); c.setAttribute('role', 'img'); c.setAttribute('aria-label', name); return c; };
-const SELTEN = ['gewöhnlich', 'selten', 'sehr selten'];
+const bild = (p, name, glanz, legende) => { const c = folienbild(p, glanz, legende); c.setAttribute('role', 'img'); c.setAttribute('aria-label', name); return c; };
+const SELTEN = ['gewöhnlich', 'selten', 'sehr selten', 'legendär'];
+const gastfigur = (id, glanz) => bild(gastbild(id), GAESTE[id].name, glanz, istLegende(id));
+export const glanzzeile = (glanz, was = 'gast') => glanz && h('p', { class: 'glanz ' + glanz }, `${GLANZ[glanz].name}: ${GLANZ[glanz][was]}`);
+/** Zauber und Glanz einer Karte in Worten */
+export const kartentext = (k) => [k.zauber && h('p', {}, `${ZAUBER[k.zauber].name}: ${ZAUBER[k.zauber].text}` + (k.zauber === 'brennend' && k.glut ? ` Noch ${k.glut}.` : '')), glanzzeile(k.glanz, 'karte')].filter(Boolean);
+const kartenfigur = (k) => bild(karte(k.rang, k.farbe, k.zauber), `${FARBNAME[k.farbe]} ${k.rang}`, k.glanz);
 export const fluchText = (l, g) => FLUECHE[g.fluch].text.replace('{x}', S.fluchZiel(l, g));
 const ritualText = (id, ziel) => RITUALE[id].text.replace(': {x}', ziel ? ': ' + FARBNAME[ziel] : '');
 function tafel(art, ...inhalt) { const t = $('tafel'); t.className = art; t.replaceChildren(...inhalt.filter(Boolean)); t.hidden = false; t.scrollTop = 0; }
@@ -24,11 +31,6 @@ export const zu = () => { $('tafel').hidden = true; $('tafel').className = ''; $
 /** Beschreibung eines Gastes am Tisch; die Doppelgängerin verrät, wen sie gerade nachahmt */
 export const gasttext = (l, g) => GAESTE[g.id].text(g.bonus) + (g.id === 'doppelgaengerin' && vorbild(l) ? ` Jetzt: ${GAESTE[vorbild(l).id].name}.` : '');
 export const freiName = (id) => (id in GAESTE ? `Neuer Gast: ${GAESTE[id].name}` : `Neues Deck: ${DECKS[id].name}`);
-
-export function titel({ fortsetzen, neu, sammlung, regeln, einstellungen }) {
-  tafel('titel', h('h1', {}, 'Totentrumpf'), h('p', {}, 'Acht Nächte im verwunschenen Haus. Spiel besser Karten als die, die hier wohnen.'),
-    h('div', { class: 'reihe' }, fortsetzen && h('button', { class: 'haupt', onclick: fortsetzen }, 'Weiterspielen'), h('button', { class: fortsetzen ? '' : 'haupt', onclick: neu }, 'Neuer Run'), h('button', { onclick: sammlung }, 'Sammlung'), h('button', { onclick: regeln }, 'So geht’s'), h('button', { onclick: einstellungen }, 'Einstellungen')));
-}
 
 /** Deck, Stufe und Seed wählen */
 export function startwahl(p, w, laufend, { beginnen, zurueck }) {
@@ -65,18 +67,17 @@ export function beute(l, weiter) {
 function gastreihe(l, tun) {
   const frei = S.plaetze(l) - l.gaeste.length;
   return h('section', { class: 'gaeste' }, h('h3', {}, `Deine Gäste (${l.gaeste.length} von ${S.plaetze(l)}), sie wirken von links nach rechts`), h('div', { class: 'waren' },
-    l.gaeste.map((g, i) => { const d = GAESTE[g.id]; return h('article', { class: 'ware klein' }, bild(GASTBILD[g.id](), d.name), h('b', {}, d.name), h('p', {}, gasttext(l, g)),
+    l.gaeste.map((g, i) => { const d = GAESTE[g.id]; return h('article', { class: 'ware klein' }, gastfigur(g.id, g.glanz), h('b', {}, d.name), h('div', {}, h('p', {}, gasttext(l, g)), glanzzeile(g.glanz)),
       h('div', { class: 'reihe' }, h('button', { 'aria-label': `${d.name} nach links`, disabled: i === 0, onclick: () => tun((x) => S.verschieben(x, i, -1)) }, '‹'), h('button', { onclick: () => tun((x) => S.verkaufen(x, i)) }, `Verkaufen: ${g.wert}`), h('button', { 'aria-label': `${d.name} nach rechts`, disabled: i === l.gaeste.length - 1, onclick: () => tun((x) => S.verschieben(x, i, 1)) }, '›'))); }),
     frei > 0 && h('p', { class: 'frei' }, frei === 1 ? 'Ein Stuhl ist frei.' : `${frei} Stühle sind frei.`)));
 }
-const ZAUBERTEXT = { beseelt: 'Beseelt: +30 Seelen', besessen: 'Besessen: +5 Fluch', vergoldet: 'Vergoldet: 2 Münzen' };
 /** Baut die Karte einer Ware; nimm(i) führt die Wahl aus */
 const warenkarte = (l, nimm, knopf) => (w, i) => {
   const grund = S.kaufbar(l, w), kauf = h('button', { class: 'haupt', disabled: !!grund, onclick: () => { klang(520, 0.12, 0.12); nimm(i); } }, knopf(w)), hin = grund && w.art === 'gast' && h('small', { class: 'grund' }, grund);
-  if (w.art === 'karte') { const k = w.karte; return h('article', { class: 'ware spielkarte', style: `--i:${i}` }, bild(karte(k.rang, k.farbe, k.zauber), `${FARBNAME[k.farbe]} ${k.rang}`), h('p', {}, k.zauber ? ZAUBERTEXT[k.zauber] : 'Ohne Zauber'), kauf); }
-  if (w.art === 'gast') { const g = GAESTE[w.id]; return h('article', { class: 'ware', style: `--i:${i}` }, bild(GASTBILD[w.id](), g.name), h('b', {}, g.name), h('small', {}, 'Gast, ' + SELTEN[g.selten]), h('p', {}, g.text(g.bonus ?? 0)), hin, kauf); }
+  if (w.art === 'karte') { const k = w.karte; return h('article', { class: 'ware spielkarte', style: `--i:${i}` }, kartenfigur(k), h('div', {}, k.zauber || k.glanz ? kartentext(k) : h('p', {}, 'Ohne Zauber')), kauf); }
+  if (w.art === 'gast') { const g = GAESTE[w.id]; return h('article', { class: 'ware' + (g.selten === 3 ? ' legende' : ''), style: `--i:${i}` }, gastfigur(w.id, w.glanz), h('b', {}, g.name), h('small', {}, 'Gast, ' + SELTEN[g.selten]), h('div', {}, h('p', {}, g.text(g.bonus ?? 0)), glanzzeile(w.glanz)), hin, kauf); }
   if (w.art === 'seite') { const s = l.stufen[w.id], a = grundwert(w.id, s), n = grundwert(w.id, s + 1); return h('article', { class: 'ware', style: `--i:${i}` }, bild(seite(ARTEN.indexOf(w.id)), 'Buchseite'), h('b', {}, HAENDE[w.id].name), h('small', {}, `Buchseite, Stufe ${s} auf ${s + 1}`), h('p', {}, `${a.seelen} × ${a.fluch} wird ${n.seelen} × ${n.fluch}.`), kauf); }
-  const r = RITUALE[w.id]; return h('article', { class: 'ware', style: `--i:${i}` }, bild(ritual(r.tat), r.name), h('b', {}, r.name), h('small', {}, 'Ritual'), h('p', {}, ritualText(w.id)), kauf);
+  const r = RITUALE[w.id]; return h('article', { class: 'ware', style: `--i:${i}` }, bild(ritual(r.tat), r.name), h('b', {}, r.name), h('small', {}, 'Ritual'), h('p', {}, ritualText(w.id)), grund && w.id === 'weihe' && h('small', { class: 'grund' }, grund), kauf);
   };
 /** tun(fn) führt eine Änderung aus, speichert und zeichnet neu */
 export function laden(l, tun, verlassen) {
@@ -97,7 +98,7 @@ function packwahl(l, tun) {
 }
 function ritualwahl(l, tun) {
   const r = l.laden.ritual, def = RITUALE[r.id], an = new Set(), los = h('button', { class: 'haupt', onclick: () => { klang(110, 0.6, 0.2, 'sawtooth', 0, 55); tun((x) => S.ritualVollziehen(x, [...an])); } }, 'Ohne Wirkung schließen');
-  const karten = r.karten.map((k) => { const b = h('button', { class: 'wahlkarte', 'aria-pressed': 'false', onclick: () => { if (an.has(k.id)) an.delete(k.id); else if (an.size < def.max) an.add(k.id); b.setAttribute('aria-pressed', an.has(k.id)); los.textContent = an.size ? `${def.name} vollziehen` : 'Ohne Wirkung schließen'; klang(420, 0.05, 0.08, 'square'); } }, bild(karte(k.rang, k.farbe, k.zauber), `${k.rang} ${FARBNAME[k.farbe]}`)); return b; });
+  const karten = r.karten.map((k) => { const b = h('button', { class: 'wahlkarte', 'aria-pressed': 'false', onclick: () => { if (an.has(k.id)) an.delete(k.id); else if (an.size < def.max) an.add(k.id); b.setAttribute('aria-pressed', an.has(k.id)); los.textContent = an.size ? `${def.name} vollziehen` : 'Ohne Wirkung schließen'; klang(420, 0.05, 0.08, 'square'); } }, kartenfigur(k)); return b; });
   tafel('ritual', h('h2', {}, def.name), h('p', {}, ritualText(r.id, r.ziel)), h('div', { class: 'reihe karten' }, karten), los);
 }
 
@@ -113,15 +114,15 @@ export function dialog(name, ...inhalt) { const d = $('dialog'); d.className = '
 export function buch(l) {
   const imStapel = l.kampf && l.phase === 'kampf' ? new Set([...l.kampf.stapel, ...l.kampf.hand.filter((k) => l.kampf.verdeckt.includes(k.id))].map((k) => k.id)) : null, R = { 11: 'B', 12: 'D', 13: 'K', 14: 'A' };
   dialog('Hände und Deck', h('table', {}, h('thead', {}, h('tr', {}, ['Hand', 'Stufe', 'Seelen × Fluch', 'Gespielt'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, [...ARTEN].reverse().filter((a) => a !== 'fuenfling' || l.gespielt[a]).map((a) => { const g = grundwert(a, l.stufen[a]); return h('tr', {}, h('td', {}, HAENDE[a].name), h('td', {}, String(l.stufen[a])), h('td', {}, `${g.seelen} × ${g.fluch}`), h('td', {}, String(l.gespielt[a]))); }))),
-    h('h3', {}, imStapel ? `Noch im Stapel: ${imStapel.size} von ${l.deck.length}` : `Dein Deck: ${l.deck.length} Karten`), FARBEN.map((f) => h('p', { class: 'deckreihe ' + f }, h('b', {}, FARBNAME[f]), l.deck.filter((k) => k.farbe === f).sort((a, b) => b.rang - a.rang).map((k) => h('span', { class: (imStapel && !imStapel.has(k.id) ? 'weg ' : '') + (k.zauber ?? '') }, R[k.rang] ?? String(k.rang))))),
+    h('h3', {}, imStapel ? `Noch im Stapel: ${imStapel.size} von ${l.deck.length}` : `Dein Deck: ${l.deck.length} Karten`), FARBEN.map((f) => h('p', { class: 'deckreihe ' + f }, h('b', {}, FARBNAME[f]), l.deck.filter((k) => k.farbe === f).sort((a, b) => b.rang - a.rang).map((k) => h('span', { class: (imStapel && !imStapel.has(k.id) ? 'weg ' : '') + (k.zauber ?? '') + (k.glanz ? ' glanz ' + k.glanz : '') }, R[k.rang] ?? String(k.rang))))),
     l.erbe.length > 0 && h('div', {}, h('h3', {}, 'Erbstücke'), l.erbe.map((e) => h('p', {}, h('b', {}, ERBE[e].name + ': '), ERBE[e].text))));
 }
 export function sammlung(p) {
   const ids = Object.keys(GAESTE), offen = ids.filter((id) => p.gesehen.includes(id)).length;
-  const gast = (id) => { const g = GAESTE[id], frei = istFrei(p, id), da = p.gesehen.includes(id); return h('article', { class: 'ware klein' + (da ? '' : ' dunkel') }, bild(GASTBILD[id](), da ? g.name : 'Unbekannter Gast'), h('b', {}, da ? g.name : frei ? 'Unbekannt' : 'Gesperrt'), h('p', {}, da ? g.text(g.bonus ?? 0) : frei ? 'Noch nicht getroffen.' : FREISCHALTUNGEN[id].text)); };
-  dialog('Sammlung', h('p', {}, `${p.runs} Runs, ${p.siege === 1 ? '1 Sieg' : p.siege + ' Siege'}. Weiteste Nacht: ${p.besteNacht || 'noch keine'}. Bester Treffer: ${zahl(p.besterTreffer)}.`), h('h3', {}, `Gäste: ${offen} von ${ids.length} getroffen`), h('div', { class: 'waren' }, ids.map(gast)));
+  const gast = (id) => { const g = GAESTE[id], frei = istFrei(p, id), da = p.gesehen.includes(id); return h('article', { class: 'ware klein' + (da ? '' : ' dunkel') + (g.selten === 3 ? ' legende' : '') }, bild(gastbild(id), da ? g.name : 'Unbekannter Gast', null, da && istLegende(id)), h('b', {}, da ? g.name : frei ? 'Unbekannt' : 'Gesperrt'), h('p', {}, da ? g.text(g.bonus ?? 0) : frei ? 'Noch nicht getroffen.' : FREISCHALTUNGEN[id].text)); };
+  dialog('Sammlung', h('p', {}, `${p.runs} Runs, ${p.siege === 1 ? '1 Sieg' : p.siege + ' Siege'}. Weiteste Nacht: ${p.besteNacht || 'noch keine'}. Bester Treffer: ${zahl(p.besterTreffer)}.`), h('h3', {}, `Gäste: ${offen} von ${ids.length} getroffen`), SELTEN.flatMap((s, i) => [h('h3', {}, s[0].toUpperCase() + s.slice(1)), h('div', { class: 'waren' }, ids.filter((id) => GAESTE[id].selten === i).map(gast))]), h('h3', {}, 'Glanz'), h('div', { class: 'waren' }, Object.keys(GLANZ).map((g) => h('article', { class: 'ware klein' }, bild(gastbild('hexenkessel'), GLANZ[g].name, g), h('b', {}, GLANZ[g].name), h('div', {}, h('p', {}, 'Gast: ' + GLANZ[g].gast), GLANZ[g].karte && h('p', {}, 'Karte: ' + GLANZ[g].karte)))), ), h('h3', {}, 'Kartenzauber'), h('div', { class: 'waren' }, Object.keys(ZAUBER).map((z) => h('article', { class: 'ware klein' }, bild(karte(9, 'auge', z), ZAUBER[z].name), h('b', {}, ZAUBER[z].name), h('p', {}, ZAUBER[z].text)))));
   $('dialog').className = 'breit';
 }
 export function regeln() {
-  dialog('So geht’s', h('ol', {}, ['Dir gegenüber sitzt jemand. Bring seine Lebenskraft auf 0, bevor dir die Hände ausgehen.', 'Wähle 1 bis 5 Karten und spiel sie aus. Je besser die Pokerhand, desto mehr Seelen und Fluch. Schaden ist Seelen mal Fluch.', 'Schlechte Karten kannst du abwerfen und bekommst neue.', 'Gäste an deiner Seite verstärken jede Hand. Sie wirken von links nach rechts, ihre Reihenfolge macht also einen Unterschied. Tipp sie an, um sie zu verschieben.', 'Jede Nacht hat drei Gegner. Die ersten zwei darfst du gegen ein Pfand überspringen. Der dritte ist ein Hausherr und legt einen Fluch auf dich.', 'Mit der Beute kaufst du beim Hausierer ein. Päckchen zeigen dir mehrere Dinge, von denen du dir etwas aussuchst. Wer Münzen aufhebt, bekommt Zinsen.', 'Wer Aufgaben erfüllt, schaltet neue Gäste und Decks frei. Ein Sieg öffnet die nächste Schwierigkeit.'].map((t) => h('li', {}, t))));
+  dialog('So geht’s', h('ol', {}, ['Dir gegenüber sitzt jemand. Bring seine Lebenskraft auf 0, bevor dir die Hände ausgehen.', 'Wähle 1 bis 5 Karten und spiel sie aus. Je besser die Pokerhand, desto mehr Seelen und Fluch. Schaden ist Seelen mal Fluch.', 'Schlechte Karten kannst du abwerfen und bekommst neue.', 'Gäste an deiner Seite verstärken jede Hand. Sie wirken von links nach rechts, ihre Reihenfolge macht also einen Unterschied. Tipp sie an, um sie zu verschieben.', 'Jede Nacht hat drei Gegner. Die ersten zwei darfst du gegen ein Pfand überspringen. Der dritte ist ein Hausherr und legt einen Fluch auf dich.', 'Mit der Beute kaufst du beim Hausierer ein. Päckchen zeigen dir mehrere Dinge, von denen du dir etwas aussuchst. Wer Münzen aufhebt, bekommt Zinsen.', 'Manche Gäste und Karten tragen einen Glanz, der sie zusätzlich verstärkt. Was jeder bewirkt, steht in der Sammlung.', 'Wer Aufgaben erfüllt, schaltet neue Gäste und Decks frei. Ein Sieg öffnet die nächste Schwierigkeit.'].map((t) => h('li', {}, t))));
 }

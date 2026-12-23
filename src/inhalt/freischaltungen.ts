@@ -28,5 +28,9 @@ export const FREISCHALTUNGEN: Record<string, { text: string; wenn: (l: Lauf) => 
   meuchlerin: { text: 'Gewinne einen Kampf mit der ersten Hand.', wenn: (l) => sieg(l) && l.kampf!.zuege === 0 },
   kellermeister: { text: 'Gewinne einen Kampf mit deiner letzten Hand.', wenn: (l) => sieg(l) && l.kampf!.haende === 0 },
   geizhals: { text: 'Gewinne gegen einen Hausherrn ohne Abwurf.', wenn: (l) => sieg(l) && l.tor === 2 && !l.kampf!.abgeworfen },
+  ascheurne: { text: 'Verkleinere dein Deck auf 46 Karten.', wenn: (l) => l.deck.length <= 46 && l.deckart !== 'knochen' },
+  lichterkoenigin: { text: 'Habe 3 Gäste mit Glanz am Tisch.', wenn: (l) => l.gaeste.filter((g) => g.glanz).length >= 3 },
+  goldkoenig: { text: 'Besitze 60 Münzen auf einmal.', wenn: (l) => l.muenzen >= 60 },
+  trumpfkoenig: { text: 'Gewinne einen Run.', wenn: (l) => l.phase === 'gewonnen' || l.endlos },
   stuhltaenzer: { text: 'Verkaufe 3 Gäste in einem Run.', wenn: (l) => l.verkauft >= 3 },
 };

@@ -1,27 +1,22 @@
-import { FARBEN, type Farbe, type FluchId, type GegnerStand, type HandArt, type Karte, type Lauf, type Ware } from './typen.ts';
+import { FARBEN, type Farbe, type FluchId, type Glanz, type GegnerStand, type HandArt, type Karte, type Lauf, type Ware } from './typen.ts';
 import { ARTEN, erkenne, HAENDE } from './haende.ts';
 import { schlaefer, werte, wirkt, type Wertung } from './wertung.ts';
-import { extra, plaetze } from './regeln.ts';
+import { extra, glanzWuerfeln, plaetze, vernichten } from './regeln.ts';
+import { eins, zufall } from './zufall.ts';
 import { GAESTE } from '../inhalt/gaeste.ts';
 import { FIGUREN, GEISTER, HERREN } from '../inhalt/gegner.ts';
 import { ERBE, FARBNAME, PAECKCHEN, PFAENDER, RITUALE } from '../inhalt/waren.ts';
 import { DECKS } from '../inhalt/decks.ts';
+import { GLANZ } from '../inhalt/glanz.ts';
 
 export { plaetze };
 
 export const NAECHTE = 8;
 /** Lebenskraft des ersten Gegners je Nacht (Werte aus sim/sim.ts) und Faktor je Tor */
-export const LEBEN = [220, 500, 1100, 2200, 4000, 6800, 11000, 17500];
+export const LEBEN = [220, 520, 1250, 2700, 5300, 9800, 17500, 30000];
 export const TORFAKTOR = [1, 1.6, 2.2];
 const PREISGELD = [4, 5, 7];
 
-export function zufall(l: { rng: number }): number {
-  l.rng = (l.rng + 0x6d2b79f5) | 0;
-  let t = Math.imul(l.rng ^ (l.rng >>> 15), 1 | l.rng);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-}
-const eins = <T>(l: Lauf, a: T[]): T => a[Math.floor(zufall(l) * a.length)];
 function mische<T>(l: Lauf, a: T[]): T[] {
   const b = [...a];
   for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(zufall(l) * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; }
@@ -136,12 +131,13 @@ export function waehle(l: Lauf, ids: number[]): Karte[] {
   return ks as Karte[];
 }
 
-export interface Zug { wertung: Wertung; schaden: number; heilung: number; geschmolzen: Karte | null; neuerFluch: FluchId | null; ende: 'sieg' | 'niederlage' | null }
+export interface Zug { wertung: Wertung; schaden: number; heilung: number; geschmolzen: Karte | null; gerettet: string | null; neuerFluch: FluchId | null; ende: 'sieg' | 'niederlage' | null }
 export function ausspielen(l: Lauf, ids: number[]): Zug {
   const gespielt = waehle(l, ids), k = l.kampf!, wertung = werte(l, gespielt);
-  const zug: Zug = { wertung, schaden: 0, heilung: 0, geschmolzen: null, neuerFluch: null, ende: null };
+  const zug: Zug = { wertung, schaden: 0, heilung: 0, geschmolzen: null, gerettet: null, neuerFluch: null, ende: null };
   if (wertung.heilt) zug.heilung = Math.min(k.max - k.leben, wertung.gesperrt ? 0 : wertung.punkte);
   else if (!wertung.gesperrt) zug.schaden = wertung.punkte;
+  k.ueber = (zug.schaden - k.leben) / k.max;
   k.leben = Math.max(0, k.leben - zug.schaden) + zug.heilung;
   l.besterTreffer = Math.max(l.besterTreffer, zug.schaden);
   wertung.danach.forEach((f) => f());
@@ -151,6 +147,10 @@ export function ausspielen(l: Lauf, ids: number[]): Zug {
   k.hand = k.hand.filter((x) => !ids.includes(x.id));
   k.haende--;
   if (k.leben <= 0) { zug.ende = 'sieg'; beute(l); return zug; }
+  if (!k.haende) { // Die Totenwache opfert sich
+    const i = l.gaeste.findIndex((g, j) => j !== schlaf && GAESTE[g.id].rettet);
+    if (i >= 0) { zug.gerettet = l.gaeste[i].id; l.gaeste.splice(i, 1); k.haende = 2; }
+  }
   if (!k.haende) { zug.ende = 'niederlage'; l.phase = 'verloren'; return zug; }
   if (wirkt(l, 'heilung')) { const h = Math.min(k.max - k.leben, Math.round(k.max * 0.08)); k.leben += h; zug.heilung += h; }
   if (wirkt(l, 'schmelze') && k.hand.length) { zug.geschmolzen = k.hand.reduce((a, b) => (b.rang > a.rang ? b : a)); k.hand = k.hand.filter((x) => x !== zug.geschmolzen); }
@@ -177,7 +177,7 @@ export function abwerfen(l: Lauf, ids: number[]): number[] {
 export const preisgeld = (l: Lauf, tor: number) => PREISGELD[tor] + extra(l, 'preisgeld');
 export const zinsen = (l: Lauf) => DECKS[l.deckart].ohneZinsen ? 0 : Math.min(hat(l, 'sparschwein') ? 8 : 4, Math.floor(l.muenzen / 4));
 function beute(l: Lauf): void {
-  const vorher = l.muenzen, gaeste = l.gaeste.reduce((n, st) => n + (GAESTE[st.id].sieg?.(l, st) ?? 0), 0);
+  const vorher = l.muenzen, gaeste = l.gaeste.reduce((n, st) => n + (GAESTE[st.id].sieg?.(l, st) ?? 0) + (st.glanz === 'gold' ? 3 : 0), 0) + 3 * l.kampf!.hand.filter((k) => k.glanz === 'gold').length;
   l.beute = { sieg: preisgeld(l, l.tor), haende: l.kampf!.haende, zinsen: zinsen({ ...l, muenzen: vorher }), gaeste };
   l.phase = 'beute';
 }
@@ -190,13 +190,15 @@ export function einstreichen(l: Lauf): void {
 }
 export function weiterEndlos(l: Lauf): void { if (l.phase !== 'gewonnen') throw new Error('Noch nicht gewonnen'); l.endlos = true; ladenOeffnen(l); }
 
-function freierGast(l: Lauf, ohne: string[] = []): string | null {
-  const da = new Set([...l.gaeste.map((g) => g.id), ...l.gesperrt, ...ohne]), w = zufall(l), selten = w < 0.62 ? 0 : w < 0.93 ? 1 : 2;
+function freierGast(l: Lauf, ohne: string[] = [], edel = false): string | null {
+  const da = new Set([...l.gaeste.map((g) => g.id), ...l.gesperrt, ...ohne]), w = zufall(l), selten = edel ? (w < 0.6 ? 2 : 3) : w < 0.6 ? 0 : w < 0.91 ? 1 : w < 0.985 ? 2 : 3;
   const alle = Object.keys(GAESTE).filter((g) => !da.has(g)), topf = alle.filter((g) => GAESTE[g].selten === selten);
   return topf.length ? eins(l, topf) : alle.length ? eins(l, alle) : null;
 }
 export const verkaufswert = (st: { wert: number }) => st.wert;
-const einladen = (l: Lauf, id: string) => l.gaeste.push({ id, wert: Math.floor(GAESTE[id].preis / 2), bonus: GAESTE[id].bonus ?? 0 });
+const gastpreis = (id: string, glanz?: Glanz) => GAESTE[id].preis + (glanz ? GLANZ[glanz].preis : 0);
+const einladen = (l: Lauf, id: string, glanz?: Glanz) => l.gaeste.push({ id, wert: Math.floor(gastpreis(id, glanz) / 2), bonus: GAESTE[id].bonus ?? 0, ...(glanz && { glanz }) });
+const gastglanz = (l: Lauf, id: string, mal = 1) => { const g = glanzWuerfeln(l, { mal }); return GAESTE[id].glanz ?? g; };
 const rabatt = (l: Lauf, p: number) => Math.max(1, p - (hat(l, 'schuldschein') ? 1 : 0) - extra(l, 'rabatt') + (l.grad > 3 ? 1 : 0));
 const seitenarten = (l: Lauf) => ARTEN.filter((a) => a !== 'fuenfling' || l.gespielt.fuenfling);
 
@@ -217,8 +219,8 @@ export function paeckchenOeffnen(l: Lauf, i: number): void {
   if (art === 'seite') waren.push(...mische(l, seitenarten(l)).slice(0, zeigt).map((x) => ({ art, id: x, preis: 0 })));
   else if (art === 'ritual') waren.push(...mische(l, Object.keys(RITUALE)).slice(0, zeigt).map((x) => ({ art, id: x, preis: 0 })));
   else for (let n = 0; n < zeigt; n++) {
-    if (art === 'karte') waren.push({ art, id: 'karte', preis: 0, karte: { id: 0, rang: 2 + Math.floor(zufall(l) * 13), farbe: eins(l, FARBEN), zauber: zufall(l) < 0.5 ? eins(l, ['beseelt', 'besessen', 'vergoldet'] as const) : undefined } });
-    else { const g = freierGast(l, waren.map((x) => x.id)); if (g) waren.push({ art, id: g, preis: 0 }); }
+    if (art === 'karte') waren.push({ art, id: 'karte', preis: 0, karte: { id: 0, rang: 2 + Math.floor(zufall(l) * 13), farbe: eins(l, FARBEN), zauber: zufall(l) < 0.5 ? eins(l, ['beseelt', 'besessen', 'vergoldet', 'brennend', 'lauernd'] as const) : undefined, glanz: glanzWuerfeln(l, { karte: true, mal: 1.5 }) } });
+    else { const g = freierGast(l, waren.map((x) => x.id), id === 'thron'); if (g) waren.push({ art, id: g, preis: 0, glanz: gastglanz(l, g, 1.5) }); }
   }
   d.offen = { id, nimmt, waren };
 }
@@ -237,7 +239,7 @@ function auslage(l: Lauf): Ware[] {
   for (let i = 0; i < n; i++) {
     const w = i === 0 ? 0 : zufall(l); // der erste Platz ist immer ein Gast
     const gast = w < 0.45 ? freierGast(l, waren.map((x) => x.id)) : null;
-    if (gast) waren.push({ art: 'gast', id: gast, preis: rabatt(l, GAESTE[gast].preis) });
+    if (gast) { const glanz = gastglanz(l, gast); waren.push({ art: 'gast', id: gast, preis: rabatt(l, gastpreis(gast, glanz)), glanz }); }
     else if (w < 0.75) waren.push({ art: 'seite', id: eins(l, seitenarten(l)), preis: rabatt(l, 3) });
     else { const id = eins(l, Object.keys(RITUALE)); waren.push({ art: 'ritual', id, preis: rabatt(l, RITUALE[id].preis) }); }
   }
@@ -247,6 +249,7 @@ const mischgrund = (l: Lauf) => (hat(l, 'gluecksmuenze') ? 2 : 4);
 function ladenOeffnen(l: Lauf): void {
   const offen = Object.keys(ERBE).filter((e) => !hat(l, e));
   l.laden = { waren: auslage(l), erbstueck: offen.length ? eins(l, offen) : null, mischpreis: verbraucht(l, 'wuerfel') ? -2 : mischgrund(l), ritual: null, paeckchen: neuePaeckchen(l), offen: null };
+  if (l.aktiv.includes('scherbe')) { const g = l.laden.waren.find((w) => w.art === 'gast' && !w.glanz); if (g) { verbraucht(l, 'scherbe'); g.glanz = glanzWuerfeln(l, { sicher: true }); } }
   if (verbraucht(l, 'gastrecht')) { const g = l.laden.waren.find((w) => w.art === 'gast'); if (g) g.preis = 0; }
   l.phase = 'laden';
 }
@@ -260,7 +263,8 @@ export function neuMischen(l: Lauf): void {
 }
 export function kaufbar(l: Lauf, w: Ware): string | null {
   if (l.muenzen < w.preis) return 'Zu wenig Münzen';
-  if (w.art === 'gast' && l.gaeste.length >= plaetze(l)) return 'Kein Stuhl frei';
+  if (w.art === 'gast' && w.glanz !== 'schatten' && l.gaeste.length >= plaetze(l)) return 'Kein Stuhl frei';
+  if (w.id === 'weihe' && l.gaeste.every((g) => g.glanz)) return 'Kein Gast ohne Glanz';
   return null;
 }
 export function kaufen(l: Lauf, i: number): void {
@@ -270,7 +274,8 @@ export function kaufen(l: Lauf, i: number): void {
   nehmen(l, w);
 }
 function nehmen(l: Lauf, w: Ware): void {
-  if (w.art === 'gast') einladen(l, w.id);
+  if (w.art === 'gast') einladen(l, w.id, w.glanz);
+  else if (w.id === 'weihe') eins(l, l.gaeste.filter((g) => !g.glanz)).glanz = glanzWuerfeln(l, { sicher: true });
   else if (w.art === 'karte') l.deck.push({ ...w.karte!, id: l.naechsteId++ });
   else if (w.art === 'seite') {
     l.stufen[w.id as HandArt]++;
@@ -287,16 +292,17 @@ export function ritualVollziehen(l: Lauf, ids: number[]): void {
   const d = l.laden!, r = d.ritual;
   if (!r || ids.length > RITUALE[r.id].max || ids.some((id) => !r.karten.some((k) => k.id === id))) throw new Error('Ungültige Ritualwahl');
   const { tat } = RITUALE[r.id], ziele = l.deck.filter((k) => ids.includes(k.id));
-  if (tat === 'weg') l.deck = l.deck.filter((k) => !ids.includes(k.id));
+  if (tat === 'weg') vernichten(l, ids);
   else for (const k of ziele) {
     if (tat === 'kopie') l.deck.push({ ...k, id: l.naechsteId++ });
     else if (tat === 'farbe') k.farbe = r.ziel!;
     else if (tat === 'rang') k.rang = k.rang === 14 ? 2 : k.rang + 1;
-    else k.zauber = tat;
+    else if (tat === 'glanz') k.glanz = glanzWuerfeln(l, { sicher: true, karte: true });
+    else if (tat !== 'weihe') { k.zauber = tat; delete k.glut; }
   }
   d.ritual = null;
 }
-export function verkaufen(l: Lauf, i: number): void { const [g] = l.gaeste.splice(i, 1); if (g) { l.muenzen += g.wert; l.verkauft++; } }
+export function verkaufen(l: Lauf, i: number): void { const [g] = l.gaeste.splice(i, 1); if (!g) return; l.muenzen += g.wert; l.verkauft++; for (const x of l.gaeste) GAESTE[x.id].verkauf?.(x); }
 export function verschieben(l: Lauf, i: number, um: -1 | 1): void { const j = i + um; if (j < 0 || j >= l.gaeste.length) return; [l.gaeste[i], l.gaeste[j]] = [l.gaeste[j], l.gaeste[i]]; }
 export function ladenVerlassen(l: Lauf): void {
   if (l.phase !== 'laden' || beschaeftigt(l)) throw new Error('Laden noch offen');
