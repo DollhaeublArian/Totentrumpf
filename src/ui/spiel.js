@@ -4,6 +4,9 @@ import { HAENDE, erkenne, grundwert } from '../core/haende.ts';
 import { GAESTE } from '../inhalt/gaeste.ts';
 import { FIGUREN, FLUECHE } from '../inhalt/gegner.ts';
 import { PFAENDER } from '../inhalt/waren.ts';
+import { DECKS, GRADE } from '../inhalt/decks.ts';
+import { abgleichen, gesperrt, istFrei, neuesProfil } from '../core/profil.ts';
+import { deckbild } from '../bild/gegner.js';
 import * as B from '../bild/bilder.js';
 import { GASTBILD } from '../bild/gaeste.js';
 import { textPix } from '../bild/pixel.js';
@@ -18,7 +21,15 @@ const SPEICHER = 'totentrumpf.lauf', HAENDLER = { name: 'Der Hausierer', art: 'h
 let l = null, karten = new Map(), gaeste = [], wahl = [], laeuft = false, dSeelen, dFluch, dMal, dLeben, dName, lebenJetzt = 0, unter = null, sprechzeit = 0;
 
 const speichern = () => { try { localStorage.setItem(SPEICHER, JSON.stringify(l)); } catch { /* ohne Speicher läuft das Spiel weiter */ } };
-function geladen() { try { const x = JSON.parse(localStorage.getItem(SPEICHER)); return x?.v === 1 && x.phase !== 'verloren' ? x : null; } catch { return null; } }
+function geladen() { try { const x = JSON.parse(localStorage.getItem(SPEICHER)); return x?.v && x.phase !== 'verloren' ? S.nachziehen(x) : null; } catch { return null; } }
+const PROFIL = 'totentrumpf.profil';
+let profil = neuesProfil(), neues = []; try { Object.assign(profil, JSON.parse(localStorage.getItem(PROFIL) ?? '{}')); } catch { /* neues Profil */ }
+const profilSichern = () => { try { localStorage.setItem(PROFIL, JSON.stringify(profil)); } catch { /* gilt nur bis zum Neuladen */ } };
+/** Prüft Freischaltungen und meldet neue */
+function fortschritt() {
+  const { ids, grad } = abgleichen(profil, l), texte = ids.map(T.freiName); if (grad) texte.push(`Neue Stufe: ${GRADE[profil.grad - 1].name}`);
+  profilSichern(); neues.push(...texte); texte.forEach(melden);
+}
 const warte = (ms) => new Promise((r) => setTimeout(r, ms / EINST.tempo));
 const figur = () => FIGUREN[l.gegner[l.tor].figur];
 
@@ -39,7 +50,7 @@ function gaesteSetzen(neu = false) {
   schlafZeigen();
 }
 function schlafZeigen() { const s = schlaefer(l); gaeste.forEach((d, i) => { if (l.gaeste[i]) d.mat.color.set(i === s ? '#4a4668' : '#ffffff'); }); }
-const kartenbild = (k) => { if (l.kampf.verdeckt.includes(k.id)) return B.rueckseite(); const p = B.karte(k.rang, k.farbe, k.zauber); return l.kampf.gebunden.includes(k.id) ? B.netz(p) : p; };
+const kartenbild = (k) => { if (l.kampf.verdeckt.includes(k.id)) return deckbild(DECKS[l.deckart]); const p = B.karte(k.rang, k.farbe, k.zauber); return l.kampf.gebunden.includes(k.id) ? B.netz(p) : p; };
 /** Gleicht die Karten auf dem Tisch mit der Hand im Spielstand ab. */
 function handZeigen() {
   const da = new Set(l.kampf.hand.map((k) => k.id)); for (const [id, d] of karten) if (!da.has(id)) { entferne(d); karten.delete(id); }
@@ -69,15 +80,17 @@ function sagen(text, ms = 2600) { $('rede').textContent = text; $('rede').hidden
 
 /* ---------- Phasen ---------- */
 function zeigen() {
-  speichern(); wahl = []; $('gastmenue').hidden = true; $('tipp').hidden = true; $('werkzeug').hidden = false; $('buch').hidden = false;
+  fortschritt(); speichern(); wahl = []; $('gastmenue').hidden = true; $('tipp').hidden = true; $('werkzeug').hidden = false; $('buch').hidden = false;
   if (l.phase === 'kampf') return kampfBeginn();
   sichtbar(false); for (const d of karten.values()) entferne(d); karten.clear(); gaesteSetzen(); b.hitzeZiel = 0.6; laeuft = false;
   if (l.phase === 'auswahl') { setzeGegner(null); T.auswahl(l, { kaempfen: () => { S.kaempfen(l); zeigen(); }, ueberspringen: () => { const p = S.ueberspringen(l); klang(294, 0.3, 0.14); klang(440, 0.4, 0.12, 'triangle', 0.1); zeigen(); melden(`${PFAENDER[p].name} erhalten`); } }); }
   else if (l.phase === 'beute') { setzeGegner(null); T.beute(l, () => { S.einstreichen(l); zeigen(); }); }
   else if (l.phase === 'laden') { if (b.gegner?.def !== HAENDLER) setzeGegner(HAENDLER); T.laden(l, (f) => { f(l); speichern(); zeigen(); }, () => { S.ladenVerlassen(l); zeigen(); }); }
-  else { if (l.phase === 'gewonnen') setzeGegner(null); T.ende(l, { neu, endlos: () => { S.weiterEndlos(l); zeigen(); }, titelseite }); }
+  else { if (l.phase === 'gewonnen') setzeGegner(null); T.ende(l, neues, { neu, endlos: () => { S.weiterEndlos(l); zeigen(); }, titelseite }); }
 }
-function melden(t) { const m = $('meldung'); m.textContent = t; m.hidden = false; clearTimeout(m.zeit); m.zeit = setTimeout(() => (m.hidden = true), 2200); }
+const meldungen = [];
+function melden(t) { meldungen.push(t); if (meldungen.length === 1) naechsteMeldung(); }
+function naechsteMeldung() { const m = $('meldung'); m.hidden = !meldungen.length; if (m.hidden) return; m.textContent = meldungen[0]; klang(523, 0.12, 0.1, 'triangle'); klang(784, 0.25, 0.1, 'triangle', 0.1); setTimeout(() => { meldungen.shift(); naechsteMeldung(); }, 2200); }
 async function kampfBeginn() {
   T.zu(); laeuft = true; const mein = l; lebenJetzt = l.kampf.leben; sichtbar(true); neuesBild(dLeben, lebenBild()); dLeben.stoss(4); gaesteSetzen(true); fluchZeigen(); knoepfe(); name('');
   const g = setzeGegner(figur()); const anteil = l.kampf.leben / l.kampf.max; g.stufe = anteil > 0.66 ? 0 : anteil > 0.33 ? 1 : 2; if (g.stufe) g.bauen();
@@ -96,7 +109,8 @@ async function ausspielen() {
   for (const e of w.ereignisse) {
     const d = e.karte ? karten.get(e.karte) : gaeste[e.gast], q = (e.standSeelen * e.standFluch) / vorher, vonGast = e.gast !== undefined; if (!wirkungslos) { b.hitzeZiel = Math.min(3.7, 1 + 2 * Math.sqrt(q)); b.gegner.angst = Math.min(1, q); }
     if (e.seelen) { dSeelen.bild(seelen(e.standSeelen)); dSeelen.stoss(5, 7); } if (e.fluch || e.mal) { dFluch.bild(fluch(e.standFluch)); dFluch.stoss(e.mal ? 9 : 5, e.mal ? 14 : 7); }
-    d.stoss(e.mal ? 9 : 5.5, 12); plus(d, e.muenzen ? `+${e.muenzen}` : e.seelen ? '+' + e.seelen : e.mal ? '×' + String(e.mal).replace('.', ',') : '+' + e.fluch, e.muenzen ? GOLD : e.seelen ? SEELEN : FLUCH, vonGast ? 92 : -122);
+    d.stoss(e.mal ? 9 : 5.5, 12); if (e.nochmal) plus(d, 'Nochmal', HELL, 92); else plus(d, e.muenzen ? `+${e.muenzen}` : e.seelen ? '+' + e.seelen : e.mal ? '×' + String(e.mal).replace('.', ',') : '+' + e.fluch, e.muenzen ? GOLD : e.seelen ? SEELEN : FLUCH, vonGast ? 92 : -122);
+    if (e.seelen && e.fluch) plus(d, '+' + e.fluch, FLUCH, 134);
     klang(tonstufe(n), 0.26, 0.14); klang(tonstufe(n) * 2.01, 0.12, 0.05, 'square'); n++; funken(d.p.x, d.p.y, e.mal ? 60 : 12, e.mal ? 620 : 330, e.muenzen ? GOLD : e.seelen ? SEELEN : FLUCH);
     if (e.mal) { b.wackel = sanft() ? 0 : 14; b.halt = performance.now() + 55; klang(58, 0.45, 0.3, 'sine'); }
     await warte(pause); pause = Math.max(100, pause * 0.87);
@@ -131,7 +145,7 @@ async function gewonnen(mein) {
   await warte(450); if (l === mein) zeigen();
 }
 async function abwerfen() {
-  if ($('abwerfen').disabled) return; audio(); laeuft = true; const ids = wahl; S.abwerfen(l, ids); speichern(); wahl = [];
+  if ($('abwerfen').disabled) return; audio(); laeuft = true; const ids = wahl; for (const i of S.abwerfen(l, ids)) { gaeste[i].stoss(7, 14); klang(660, 0.2, 0.12, 'triangle', 0.05); funken(gaeste[i].p.x, gaeste[i].p.y, 14, 330, GOLD); } speichern(); wahl = [];
   ids.forEach((id, i) => { const d = karten.get(id); karten.delete(id); d.nach(-150, 700 + i * 30, { rz: 1.2, ry: -2 }); setTimeout(() => entferne(d), 450); }); rauschen(0.15, 0.15, 2500); await warte(240); laeuft = false; handZeigen();
 }
 
@@ -141,7 +155,7 @@ function umschalten(id) {
   if (l.kampf.gebunden.includes(id)) { d.stoss(3, 14); klang(120, 0.1, 0.12, 'square'); name('Klebt im Netz'); return; }
   if (wahl.includes(id)) wahl = wahl.filter((x) => x !== id); else if (wahl.length < 5) wahl = [...wahl, id]; else return; audio(); klang(wahl.includes(id) ? 420 : 310, 0.07, 0.1, 'square'); ordnen(); d.stoss(3, 5);
 }
-const tipptext = (g) => [h('b', {}, GAESTE[g.id].name), h('span', {}, GAESTE[g.id].text(g.bonus))];
+const tipptext = (g) => [h('b', {}, GAESTE[g.id].name), h('span', {}, T.gasttext(l, g))];
 function zeiger(e) {
   if (!$('tafel').hidden) { if (unter) loslassen(); return; } const t = treffer(e, (d) => d.karte || d.platz !== undefined), d = t?.object.userData.ding ?? null; if (unter && unter !== d) loslassen();
   if (d && !laeuft) { d.z.ry = (t.uv.x - 0.5) * 0.75; d.z.rx = -(t.uv.y - 0.5) * 0.6; d.z.s = d.b * 1.1; if (d !== unter) klang(700, 0.025, 0.03, 'square'); }
@@ -157,12 +171,19 @@ function einstellungen() {
   const orte = h('div', { id: 'orte' }, Object.keys(STIMMUNG).map((k) => h('label', {}, h('input', { type: 'radio', name: 'hg', value: k, checked: k === EINST.hintergrund, onchange: () => { EINST.hintergrund = k; sichern(); hintergrund(k); } }), vorschaubild(k), h('span', {}, STIMMUNG[k].name))));
   const schalter = (k, t) => h('label', { class: 'schalter' }, h('input', { type: 'checkbox', checked: EINST[k], onchange: (e) => { EINST[k] = e.target.checked; sichern(); audio(); } }), t);
   T.dialog('Einstellungen', h('fieldset', {}, h('legend', {}, 'Hintergrund'), orte), h('fieldset', {}, h('legend', {}, 'Tempo der Wertung'), h('div', { class: 'reihe' }, [[1, 'Normal'], [1.6, 'Schnell'], [2.5, 'Sehr schnell']].map(([v, t]) => h('label', { class: 'schalter' }, h('input', { type: 'radio', name: 'tempo', checked: EINST.tempo === v, onchange: () => { EINST.tempo = v; sichern(); } }), t)))), schalter('ton', 'Ton'), schalter('effekte', 'Wackeln und Blitze'),
-    l && $('tafel').className !== 'titel' && h('button', { type: 'button', onclick: () => { $('dialog').close(); titelseite(); } }, 'Zum Titel (Run bleibt gespeichert)'));
+    l && !['titel', 'start'].includes($('tafel').className) && h('button', { type: 'button', onclick: () => { $('dialog').close(); titelseite(); } }, 'Zum Titel (Run bleibt gespeichert)'));
 }
 
 /* ---------- Start ---------- */
-function neu() { audio(); l = S.neuerLauf(Number(new URLSearchParams(location.search).get('saat')) || Math.floor(Math.random() * 2147483646) + 1); zeigen(); }
-function titelseite() { l = null; laeuft = true; sichtbar(false); for (const d of karten.values()) entferne(d); karten.clear(); gaesteSetzen(); setzeGegner(null); b.hitzeZiel = 0.6; $('gastmenue').hidden = $('tipp').hidden = $('buch').hidden = true; const alt = geladen(); T.titel({ fortsetzen: alt && (() => { audio(); l = alt; zeigen(); }), neu, regeln: T.regeln, einstellungen }); }
+const wunsch = { deck: istFrei(profil, EINST.deck) ? EINST.deck : 'alt', grad: Math.min(EINST.grad, profil.grad), saat: new URLSearchParams(location.search).get('saat')?.replace(/\D/g, '') ?? '' };
+function neu() {
+  audio(); if (l) titelseite();
+  T.startwahl(profil, wunsch, geladen(), { zurueck: titelseite, beginnen: () => {
+    EINST.deck = wunsch.deck; EINST.grad = wunsch.grad; sichern(); profil.runs++; neues = [];
+    l = S.neuerLauf(Number(wunsch.saat) || Math.floor(Math.random() * 2147483646) + 1, { deck: wunsch.deck, grad: wunsch.grad, gesperrt: gesperrt(profil) }); wunsch.saat = ''; zeigen();
+  } });
+}
+function titelseite() { l = null; laeuft = true; sichtbar(false); for (const d of karten.values()) entferne(d); karten.clear(); gaesteSetzen(); setzeGegner(null); b.hitzeZiel = 0.6; $('gastmenue').hidden = $('tipp').hidden = $('buch').hidden = true; const alt = geladen(); T.titel({ fortsetzen: alt && (() => { audio(); l = alt; zeigen(); }), neu, sammlung: () => T.sammlung(profil), regeln: T.regeln, einstellungen }); }
 $('welt').addEventListener('pointermove', (e) => l && zeiger(e));
 $('welt').addEventListener('pointerdown', (e) => { if (!l || l.phase !== 'kampf') return; zeiger(e); if (unter?.karte) { $('gastmenue').hidden = true; umschalten(unter.karte); } else if (unter && l.gaeste[unter.platz]) gastmenue(unter); else $('gastmenue').hidden = true; });
 $('spielen').onclick = ausspielen; $('abwerfen').onclick = abwerfen; $('oeffnen').onclick = einstellungen; $('buch').onclick = () => T.buch(l);

@@ -41,5 +41,6 @@ export function erkenne(ks: Karte[]): { art: HandArt; wertend: Karte[] } {
   return { art: 'hoch', wertend: ks.filter((k) => k.rang === hoch) };
 }
 export const mitPaar = (a: HandArt) => ['paar', 'zweipaar', 'drilling', 'fullhouse', 'vierling', 'fuenfling'].includes(a);
+export const mitDrilling = (a: HandArt) => ['drilling', 'fullhouse', 'vierling', 'fuenfling'].includes(a);
 export const mitStrasse = (a: HandArt) => a === 'strasse' || a === 'strassenflush';
 export const kartenwert = (k: Karte) => (k.rang === 14 ? 11 : Math.min(k.rang, 10));
