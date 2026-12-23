@@ -10,6 +10,7 @@
 <body>
 <div id="rahmen"><main id="buehne">
   <canvas id="welt" aria-label="Spieltisch. Karten mit den Tasten 1 bis 9 wählen."></canvas>
+  <section id="tafel" hidden></section>
   <div id="stand" hidden></div>
   <div id="fluch" hidden></div>
   <div id="tipp" role="tooltip" hidden></div>
@@ -20,9 +21,8 @@
   <nav id="titelmenue" aria-label="Hauptmenü" hidden></nav>
   <div id="werkzeug"><button id="buch" hidden>Hände und Deck</button><button id="oeffnen">Einstellungen</button></div>
 </main></div>
-<section id="tafel" hidden></section>
-<div id="meldung" role="status" hidden></div>
-<dialog id="dialog" aria-labelledby="dtitel"></dialog>
+<div id="meldung" class="vorlesen" role="status"></div>
+<dialog id="dialog"></dialog>
 <div id="drehen">Dreh dein Handy ins Querformat.</div>
 <script type="module" src="/src/ui/spiel.js"></script>
 </body>

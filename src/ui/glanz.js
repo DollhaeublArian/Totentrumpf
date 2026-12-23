@@ -48,6 +48,8 @@ export function folienbild(pix, art, leg) {
   const c = pix.canvas(); if (!art && !leg) return c; const k = c.getContext('2d'), malen = () => k.putImageData(folie(pix, art, leg, performance.now() / 1000), 0, 0); malen(); if (ruhig) return c;
   lebend.add({ c, malen, neu: true }); takt ||= setInterval(() => { for (const e of lebend) { if (e.c.isConnected) { e.neu = false; if (e.c.checkVisibility()) e.malen(); } else if (!e.neu) lebend.delete(e); } if (!lebend.size) { clearInterval(takt); takt = 0; } }, 90); return c;
 }
+/** Standbild der Folie als Pix, für Zeichnungen aus vielen Karten */
+export function foliert(pix, art) { if (art) pix.d = folie(pix, art, false, 1.3).data; return pix; }
 export const istLegende = (id) => GAESTE[id]?.selten === 3;
 /** Porträt eines Gastes, Legenden mit Goldrahmen */
 export const gastbild = (id) => { const p = (GASTBILD[id] ?? GASTBILD.leer)(); return istLegende(id) ? adeln(p) : p; };

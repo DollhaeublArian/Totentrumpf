@@ -93,7 +93,7 @@ export function textPix(text, hoehe, rampe, { rand = '#1a0f24', kante = 1 } = {}
   const an = (x, y) => roh[((Math.floor(y / mal) * Z + 2) * c.width + Math.floor(x / mal) * Z + 2) * 4 + 3] > 120;
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (an(x, y)) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
   if (x1 < x0) return new Pix(1, 1);
-  const p = new Pix(x1 - x0 + 3, y1 - y0 + 3 + kante);
+  const p = new Pix(x1 - x0 + 3, y1 - y0 + 3 + kante); p.oben = y0; // Lage über der Grundlinie, für mehrzeiligen Text
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (an(x, y)) p.ton(x - x0 + 1, y - y0 + 1, rampe, 0.98 - (y - y0) / (y1 - y0 + 1), 0.4);
   if (rand) { p.kontur(rand); for (let i = 0; i < kante; i++) for (let y = p.h - 1; y > 0; y--) for (let x = 0; x < p.w; x++) if (!p.hat(x, y) && p.hat(x, y - 1)) p.px(x, y, rand); }
   return p;
